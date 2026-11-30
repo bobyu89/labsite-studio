@@ -168,6 +168,9 @@ test("招生報名表: shown on its page once a teacher turns it on; entries rea
   await addMember(env, site.id, "student@lab.tw", "admin@lab.tw");
   await env.DB.prepare("UPDATE members SET role = 'contributor' WHERE email = 'student@lab.tw'").run();
   assert.equal((await call("GET", `/sites/${site.id}/form`, undefined, "student@lab.tw")).status, 403);
+  const missing = await call("PUT", `/sites/${site.id}/form`, { on: true, page: "join.html" });
+  assert.equal(missing.status, 400);
+  assert.match((await missing.json()).error, /沒有這一頁/);
   assert.equal((await call("PUT", `/sites/${site.id}/form`, { on: true, page: "contact.html", title: "加入我們 <b>", intro: "歡迎來信。" })).status, 200);
 
   // On its page (and the English twin, in English), at the end of <main>; not elsewhere.

@@ -41,7 +41,7 @@ import { aiProfileImport, aiFindTeacher, aiThemes, aiAssist, aiDescribePhoto, ai
 import { saveProviderKey, listProviderModels, providerKeys } from "./providers.js";
 import { aiSocialPost, aiReportSummary } from "./aiExtras.js";
 import { papersView, checkPapers, dismissPapers, checkAllPapers } from "./papers.js";
-import { visitorSettings, saveForm, saveAsk, formEntries, markEntry, deleteEntry, unreadForms, purgeForms, askedQuestions } from "./visitors.js";
+import { visitorSettings, cleanForm, saveForm, saveAsk, formEntries, markEntry, deleteEntry, unreadForms, purgeForms, askedQuestions } from "./visitors.js";
 import { modelName } from "../../src/site/aiModels.js";
 import { FEATURE_POINTS, assistPoints } from "../../src/site/aiPoints.js";
 import { planRecords, resolvePlan, sitePlan, setPlan, joinPlan } from "./plans.js";
@@ -978,7 +978,11 @@ export function createApp({ fetchImpl = (...a) => fetch(...a) } = {}) {
   app.put("/api/sites/:id/form", teachersOnly, needFeature("forms"), async (c) => {
     const site = c.get("site");
     const body = await c.req.json().catch(() => ({}));
-    if (body.on === true && !site.published_commit) throw new RepoError(400, "網站還沒發布，訪客看不到表單。請先發布網站再開啟。");
+    if (body.on === true) {
+      if (!site.published_commit) throw new RepoError(400, "網站還沒發布，訪客看不到表單。請先發布網站再開啟。");
+      const { tree } = await resolveRef(c.env, site, "published");
+      if (!tree.has(cleanForm(body).page)) throw new RepoError(400, "已發布的網站裡沒有這一頁，請選另一頁放報名表。");
+    }
     await saveForm(c.env, site.id, body, c.get("user").email);
     await logEvent(c.env, site.id, "form", null, c.get("user").email, body.on === true ? "開啟報名表" : "關閉報名表");
     return c.json({ settings: (await visitorSettings(c.env, site.id)).form });

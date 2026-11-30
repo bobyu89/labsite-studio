@@ -36,14 +36,17 @@ export function FormInbox({ p, open, onClose }) {
   const [form, setForm] = useState(null);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState(null);
+  const pages = (p.pages || []).filter((x) => !x.startsWith("en/") && /\.html?$/i.test(x));
+  // A page that exists: the saved one, else the contact / join page, else the home page.
+  const fit = (page) => (pages.includes(page) ? page : pages.find((x) => /contact|join|recruit|apply/i.test(x)) || pages.find((x) => /^index\.html?$/i.test(x)) || pages[0] || page);
   useEffect(() => {
-    if (data?.settings) setForm((f) => f || data.settings);
+    if (data?.settings) setForm((f) => f || { ...data.settings, page: fit(data.settings.page) });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data]);
   useEffect(() => {
     if (!open) setForm(null);
     setNote(null);
   }, [open]);
-  const pages = (p.pages || []).filter((x) => !x.startsWith("en/") && /\.html?$/i.test(x));
   const run = async (work) => {
     setBusy(true);
     setError(null);
@@ -90,7 +93,7 @@ export function FormInbox({ p, open, onClose }) {
             <label className="field">
               <span>放在哪一頁（英文頁會顯示英文版）</span>
               <select value={form.page} disabled={busy} onChange={(e) => setForm({ ...form, page: e.target.value })}>
-                {[...new Set([form.page, ...pages])].map((x) => (
+                {pages.map((x) => (
                   <option key={x} value={x}>
                     {p.labelOf ? p.labelOf(x) : x}（{x}）
                   </option>

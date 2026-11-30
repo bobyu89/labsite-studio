@@ -126,6 +126,11 @@ npm --prefix cloud run deploy
 | AI 助手邊寫邊顯示（v4.35） | `POST /api/sites/:id/assistant?stream=1` 回 JSON lines（`text` 片段、最後 `done` 或 `error`）；Claude 用 `stream: true`，GPT／Gemini 一次送完；`src/site/streamJson.js` 的 `partialString` 從還沒寫完的 JSON 取出回覆文字 |
 | 方案（v4.36） | `src/site/plans.js`：公測版（預設，等於原本的行為）、免費版、Pro、Max 的限制表——每月／每天 AI 點數、模型級距 `maxTier`（Claude、GPT、Gemini 都依級距 1 快速…4 最強）、成員數、網站數、進階功能（`FEATURES`）、頁尾標示、自己的網域。`cloud/src/plans.js`：D1 `settings` 的 `plan:<siteId>`（方案、到期日、網域、`parent`）與 `domain:<host>`；到期自動回免費版。伺服器在 `aiGate`（每月點數以方案內所有網站合計）、`usableModels`、`needFeature`、成員上限強制；Max 的老師可用精靈再建網站（`joinPlan`，點數記在主要網站）。管理者 `PUT /api/admin/sites/:id/plan`（`PlanSettings.jsx`） |
 | 頁尾標示與自己的網域（v4.36） | `cloud/src/sites.js`：免費版網站的 HTML 在送出時於 `</body>` 前加一行「Made with LabSite」（ETag 不同，改方案立即生效，不動網站檔案）；`hostRoute` 讓非平台網域依 `domain:<host>`（含 www）對應到網站，整個網域就是那個網站。網域由管理者在 Cloudflare 代買並接到 `labsite-sites`，步驟見 `docs/HANDOVER.md` |
+| 新論文自動上架（v4.37） | `cloud/src/papers.js`：每小時的排程裡，對記住 ORCID、方案含此功能、一週沒檢查的網站查 ORCID；今年與去年、不在論文頁上的最多 5 篇，`aiPaperNews` 寫中英文消息草稿（2 點），存 `papers:<siteId>`。`NewPapers.jsx` 加入論文清單（接一次匯入）與最新消息；`GET /papers`、`POST /papers/check`、`POST /papers/dismiss` |
+| 年度成果報告（v4.37） | `src/site/report.js`：`reportData`（該年的論文、消息、目前成員）、`reportWord`（Word 開得了的 HTML）；`POST /report-summary`（`aiReportSummary`，4 點，只依清單寫）；`AnnualReport.jsx` |
+| 社群貼文（v4.37） | `POST /social-post`（`aiSocialPost`，2 點）→ Facebook、LinkedIn 中英、Threads 與配圖標題；`src/site/socialCard.js` 在瀏覽器用 canvas 畫 1200×630 配圖（網站自己的顏色）；`SocialPost.jsx`。平台不代發文 |
+| 招生報名表（v4.37） | `cloud/src/visitors.js`：`form:<siteId>` 設定；公開網站在指定頁（與英文頁）的 `</main>` 前加上表單（`formHtml`，含個資告知與同意）；`POST <網站>/_form` 只收同網站來源，隱藏欄位與填寫時間擋機器人，每站每天 40 筆；D1 `form_entries`（migration 0009），一年後刪除。老師專用：`GET/PUT /form`、`PUT/DELETE /form/entries/:id`；`VisitorTools.jsx` 的 `FormInbox` |
+| 訪客問答小幫手（v4.37） | `ask:<siteId>` 設定；公開網站每頁加上右下角視窗（`askHtml`）；`POST <網站>/_ask` → `answerVisitor`：已發布頁面轉成文字（依語言，最多 6 萬字）交給 Claude Haiku 5.5（`aiVisitorAnswer`），只依網站內容回答；每題 1 點算在網站點數、每天 60 題，超過時回一句請改用聯絡方式；問題記在 `events`（`ai_ask`，不記是誰）。Max 方案；`AskSettings` |
 | 發布前檢查：無障礙與手機版（v4.25） | 缺 viewport（警示）、固定寬度超過 480px、缺 lang、h1 數量、標題層級跳過、沒有文字的連結、「點這裡」類連結、iframe 沒有 title |
 | 自動存草稿（v4.18，LabSite Cloud） | 停止輸入 20 秒後自動存成草稿，版本紀錄同一輪只留一筆；外觀的修改不自動保存。發布後可按「回到上一版」讓公開網站回到發布前的樣子 |
 | 並排預覽（v4.18） | 預覽可同時顯示電腦與手機尺寸（寬螢幕預設），兩邊都可以點選 |
