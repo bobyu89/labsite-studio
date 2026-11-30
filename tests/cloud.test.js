@@ -563,6 +563,9 @@ test("API: permissions — sign-in required, teachers see and edit only their si
   assert.equal((await call("GET", "/api/me", { headers: { Origin: "https://evil.example" } })).status, 200, "reads are not blocked");
 });
 
+// The same database, with one setting taken away.
+const fakeEnvLike = (env) => ({ ...env, STUDIO_URL: "" });
+
 /* ================================================================ sites */
 test("public host: routes by path or subdomain and serves only the published version", async () => {
   assert.deepEqual(route(new URL("https://x.workers.dev/sung/en/"), {}), { slug: "sung", path: "en/", prefix: "/sung/" });
@@ -2138,6 +2141,65 @@ test("AI 助手的模型: Claude models by name, GPT and Gemini once their keys 
   r = await (await ask("google:gemini-test-pro")).json();
   assert.notEqual(r.model, "google:gemini-test-pro");
   assert.equal((await admin("PUT", "", { models: { allowed: [] } })).status, 400);
+});
+
+/* ============ v4.39 編輯這一頁 */
+test("編輯這一頁: only a browser that came from the editor gets the button; other visitors get the page untouched", async () => {
+  const env = fakeEnv({ STUDIO_URL: "https://studio.example/" });
+  const site = await seed(env);
+  const get = (path, cookie) => serve(new Request("https://x.workers.dev" + path, cookie ? { headers: { Cookie: cookie } } : undefined), env);
+
+  // An ordinary visitor: exactly the published file, cacheable as before.
+  const plain = await get("/sung/");
+  assert.equal(await plain.text(), "<h1>首頁</h1>");
+  assert.equal(plain.headers.get("Cache-Control"), "public, max-age=0, must-revalidate");
+  const etag = plain.headers.get("ETag");
+
+  // From the editor's 看網站: a cookie for this site only, then on to the page itself.
+  const on = await get("/sung/?ls-edit=on&x=1");
+  assert.equal(on.status, 302);
+  assert.equal(on.headers.get("Location"), "/sung/?x=1");
+  assert.match(on.headers.get("Set-Cookie"), /^ls_edit=1; Path=\/sung\/; Max-Age=15552000; SameSite=Lax; Secure$/);
+
+  const mine = await get("/sung/", "a=b; ls_edit=1");
+  const html = await mine.text();
+  assert.ok(html.startsWith("<h1>首頁</h1>"));
+  assert.match(html, /href="https:\/\/studio\.example\/\?edit=sung&amp;page=index\.html"[^>]*>編輯這一頁<\/a>/);
+  assert.match(html, /href="\?ls-edit=off"/);
+  assert.notEqual(mine.headers.get("ETag"), etag, "a different page, so a different ETag");
+  assert.equal(mine.headers.get("Cache-Control"), "private, max-age=0, must-revalidate");
+  assert.equal(mine.headers.get("Vary"), "Cookie");
+  assert.equal((await serve(new Request("https://x.workers.dev/sung/", { headers: { Cookie: "ls_edit=1", "If-None-Match": mine.headers.get("ETag") } }), env)).status, 304);
+  assert.equal((await serve(new Request("https://x.workers.dev/sung/", { headers: { Cookie: "ls_edit=1", "If-None-Match": etag } }), env)).status, 200, "the plain copy in the browser cache is not reused");
+  // Other files, and a cookie that only looks similar, are untouched.
+  assert.equal(await (await get("/sung/css/main.css", "ls_edit=1")).text(), await (await get("/sung/css/main.css")).text());
+  assert.equal(await (await get("/sung/", "xls_edit=1; ls_edit=10")).text(), "<h1>首頁</h1>");
+
+  // The editor's own visits are not counted.
+  const views = async () => Number((await env.DB.prepare("SELECT COALESCE(SUM(views), 0) AS n FROM page_views WHERE site_id = ?").bind(site.id).first())?.n || 0);
+  const before = await views();
+  await get("/sung/", "ls_edit=1");
+  assert.equal(await views(), before);
+
+  // × turns it off; without the editor's address there is no button at all.
+  const off = await get("/sung/en/?ls-edit=off", "ls_edit=1");
+  assert.match(off.headers.get("Set-Cookie"), /^ls_edit=; Path=\/sung\/; Max-Age=0;/);
+  assert.equal(await (await serve(new Request("https://x.workers.dev/sung/", { headers: { Cookie: "ls_edit=1" } }), fakeEnvLike(env))).text(), "<h1>首頁</h1>");
+});
+
+test("編輯這一頁: the editor reads where to open from its address, and nothing odd gets through", async () => {
+  const { editRequest, withEditButton } = await import("../src/site/cloud.js");
+  const at = (search) => ({ pathname: "/", search, hash: "" });
+  let replaced = null;
+  const hist = { replaceState: (_s, _t, url) => (replaced = url) };
+  assert.equal(editRequest(at(""), hist), null);
+  assert.deepEqual(editRequest(at("?edit=sung-lab&page=en%2Fmembers.html&sec=3&keep=1"), hist, true), { slug: "sung-lab", page: "en/members.html", section: 3 });
+  assert.equal(replaced, "/?keep=1", "taken out of the address bar");
+  assert.deepEqual(editRequest(at("?edit=sung&page=../../etc/passwd&sec=-2"), hist), { slug: "sung", page: "index.html", section: 0 });
+  assert.deepEqual(editRequest(at("?edit=sung&page=/abs.html&sec=abc"), hist), { slug: "sung", page: "index.html", section: 0 });
+  assert.equal(editRequest(at("?edit=Bad%20Slug"), hist), null);
+  assert.equal(withEditButton("https://x/sung/"), "https://x/sung/?ls-edit=on");
+  assert.equal(withEditButton(null), null);
 });
 
 /* ============ v4.38 撤銷還沒用過的登入連結 */

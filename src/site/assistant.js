@@ -276,11 +276,30 @@ export const applyPublication = (card, list) => (doc) => {
 
 export const newsItem = (card) => ({ date: card.date, category: card.category, content: card.zh, content_en: card.en || "", link: card.link || "" });
 
+// 標註多處: several notes, each on one block of this page, sent as one request.
+export const MAX_NOTES = 12;
+export const NOTE_LENGTH = 300;
+export function notesMessage(notes) {
+  const lines = notes.map((n, i) => `${i + 1}. 第 ${n.section + 1} 個區塊「${n.title || "區塊 " + (n.section + 1)}」：${String(n.text).trim()}`);
+  return `我在這一頁標註了 ${notes.length} 個地方，請一次處理：每一項各提出修改建議，回覆時依編號簡短說明；做不到的那一項直接說原因。\n` + lines.join("\n");
+}
+
+// 還原這次修改: pages = [{ page, before, after }] recorded when a proposal was
+// applied; now = { page: its HTML at this moment }. → the pages to write back,
+// and the ones edited again since (restoring those also drops the later edits).
+export function restorePlan(pages, now) {
+  const known = pages.filter((x) => typeof now[x.page] === "string");
+  return {
+    changed: known.filter((x) => now[x.page] !== x.after && now[x.page] !== x.before).map((x) => x.page),
+    write: known.filter((x) => now[x.page] !== x.before),
+  };
+}
+
 // One line per turn for the next request, so the assistant knows what it
 // proposed and what became of it.
 export function turnSummary(turn) {
   if (turn.role === "user") return turn.text;
-  const cards = (turn.cards || []).map((c) => `［${c.title}：${c.state === "applied" ? "已套用" : c.state === "dismissed" ? "老師說不要" : c.ok ? "還沒決定" : "無法套用"}］`);
+  const cards = (turn.cards || []).map((c) => `［${c.title}：${c.state === "applied" ? "已套用" : c.state === "restored" ? "套用後又還原了" : c.state === "dismissed" ? "老師說不要" : c.ok ? "還沒決定" : "無法套用"}］`);
   return [turn.text, ...cards].filter(Boolean).join("\n");
 }
 

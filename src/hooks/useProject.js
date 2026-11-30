@@ -272,7 +272,7 @@ export function useProject(notify) {
     [project, drafts],
   );
 
-  async function openSource(source, startPage) {
+  async function openSource(source, startPage, startSection = 0) {
     setBusy(true);
     setError(null);
     try {
@@ -346,6 +346,11 @@ export function useProject(notify) {
         dbPut(STORES.projects, LAST, { handle: source.handle, name: source.name, at: Date.now() }).catch(() => {});
       const first = pages.includes(startPage) ? startPage : pages.includes("index.html") ? "index.html" : pages[0];
       await openPage(first, source);
+      // 編輯這一頁 (from the public site) arrives with the block that was on screen.
+      if (startSection > 0 && first === startPage) {
+        const count = await source.readText(first).then((html) => sectionElements(parsePage(html).doc).length, () => 0);
+        if (count) setSelected(Math.min(startSection, count - 1));
+      }
       notify("已開啟「" + source.name + "」，共 " + pages.length + " 個頁面。");
     } catch (e) {
       setError(e.message);
@@ -393,7 +398,7 @@ export function useProject(notify) {
       return null;
     }
   }
-  const openCloud = (site) => openSource(cloudSource(site));
+  const openCloud = (site, startPage, startSection) => openSource(cloudSource(site), startPage, startSection);
   const cloudSiteId = project?.source.kind === "cloud" ? project.source.site.id : null;
   const cloudSite = cloudSiteId ? cloud.me?.sites.find((x) => x.id === cloudSiteId) || project.source.site : null;
   // opts.message replaces the usual "已發布" notice (false: say nothing, the caller shows its own).
@@ -1933,6 +1938,8 @@ export function useProject(notify) {
     ensureLoaded,
     // A change to any page, loaded or not yet (the 新增論文 form edits two pages at once).
     editPage: (page, mutate) => edit(mutate, undefined, page),
+    // Puts a loaded page back to an earlier HTML (還原這次修改); it can be undone like any edit.
+    setPageHtml: (page, html) => dispatch({ type: "change", update: () => html, at: Date.now() }, page),
     checkPairs,
     original: current ? originals[current] : null,
     dirty: !!current && state?.present !== originals[current],

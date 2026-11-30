@@ -94,6 +94,7 @@ import { ENTRANCES } from "../site/blockCatalog.js";
 import EditorGuide, { guideDismissed } from "../components/EditorGuide";
 import { parsePage, listSections, readHead, sectionMotion, sectionElements, pathOf } from "../site/page.js";
 import { pageLabel } from "../hooks/useProject";
+import { withEditButton } from "../site/cloud.js";
 
 // 進場動畫 for one section, on sites without the template's own motion system.
 // "項目依序出現" only where the section has items to stagger (動畫元件).
@@ -132,6 +133,8 @@ const FIRST_KEY = "labsite.firstrun.v1";
 
 export default function Project({ p, device, setDevice, setConfirm }) {
   const [tab, setTab] = useState("blocks");
+  // 標註多處: numbered pins the assistant asks the preview to show.
+  const [pins, setPins] = useState([]);
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [saving, setSaving] = useState(null);
   // Photo library: null (closed), { target: null } to manage, or
@@ -744,7 +747,7 @@ export default function Project({ p, device, setDevice, setConfirm }) {
           </Button>
         )}
         {isCloud && p.cloudSite?.url && (
-          <Button variant="surface" color="gray" onClick={() => window.open(p.cloudSite.url, "_blank", "noopener")} title={"在新分頁打開 " + p.cloudSite.url}>
+          <Button variant="surface" color="gray" onClick={() => window.open(withEditButton(p.cloudSite.url), "_blank", "noopener")} title={"在新分頁打開 " + p.cloudSite.url}>
             <ArrowSquareOut size={18} />
             看網站
           </Button>
@@ -993,7 +996,7 @@ export default function Project({ p, device, setDevice, setConfirm }) {
           {p.cloudSite?.url && (
             <Button
               onClick={() => {
-                window.open(p.cloudSite.url, "_blank", "noopener");
+                window.open(withEditButton(p.cloudSite.url), "_blank", "noopener");
                 setPublished(null);
               }}
             >
@@ -1415,7 +1418,7 @@ export default function Project({ p, device, setDevice, setConfirm }) {
             onClose={() => setAiOpen(false)}
             where={[p.labelOf(p.current), sections[selected]?.title].filter(Boolean).join(" › ")}
           >
-            <Assistant p={p} selected={selected} sectionCount={sections.length} open={aiOpen} seed={aiSeed} onOpen={() => setAiOpen(true)} onAudit={isCloud ? () => setHealth(true) : null} />
+            <Assistant p={p} selected={selected} sections={sections} open={aiOpen} seed={aiSeed} onOpen={() => setAiOpen(true)} onAudit={isCloud ? () => setHealth(true) : null} onPins={setPins} />
           </AssistantDock>
         )}
         <PromptBank
@@ -1446,6 +1449,7 @@ export default function Project({ p, device, setDevice, setConfirm }) {
           pages={p.pages}
           selected={selected}
           focus={p.focus}
+          pins={pins}
           onSelect={(i, path, typing) => {
             setGrabFocus(!typing);
             setTab("blocks");

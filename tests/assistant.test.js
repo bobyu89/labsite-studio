@@ -198,3 +198,37 @@ test("new block: built from the catalog, list resized, texts filled before the h
   assert.equal(section.querySelectorAll("li").length, 2, "shrinks too");
   assert.equal(resolveChanges([{ type: "add_section", block: "nope" }], index)[0].ok, false);
 });
+
+/* ============ v4.39 標註多處、還原這次修改 */
+test("標註多處: the notes become one numbered request that names each block", async () => {
+  const { notesMessage, MAX_NOTES, NOTE_LENGTH } = await import("../src/site/assistant.js");
+  const msg = notesMessage([
+    { section: 0, title: "主視覺", text: " 標題改短一點 " },
+    { section: 3, title: "", text: "換成今年的照片" },
+  ]);
+  assert.match(msg, /標註了 2 個地方/);
+  assert.match(msg, /\n1\. 第 1 個區塊「主視覺」：標題改短一點\n2\. 第 4 個區塊「區塊 4」：換成今年的照片$/);
+  const most = notesMessage(Array.from({ length: MAX_NOTES }, (_, i) => ({ section: i, title: "區塊", text: "字".repeat(NOTE_LENGTH) })));
+  assert.ok(most.length <= 4000, "the largest set of notes still fits one request");
+});
+
+test("還原這次修改: untouched pages go back; a page edited again since needs the teacher's say", async () => {
+  const { restorePlan } = await import("../src/site/assistant.js");
+  const pages = [
+    { page: "index.html", before: "<p>A</p>", after: "<p>B</p>" },
+    { page: "en/index.html", before: "<p>a</p>", after: "<p>b</p>" },
+  ];
+  // Nothing happened since: both go back, nothing to confirm.
+  let plan = restorePlan(pages, { "index.html": "<p>B</p>", "en/index.html": "<p>b</p>" });
+  assert.deepEqual([plan.changed, plan.write.map((x) => x.page)], [[], ["index.html", "en/index.html"]]);
+  // One page was edited again: it is named, and still written if the teacher insists.
+  plan = restorePlan(pages, { "index.html": "<p>B and more</p>", "en/index.html": "<p>b</p>" });
+  assert.deepEqual(plan.changed, ["index.html"]);
+  assert.equal(plan.write.length, 2);
+  // Already undone with 復原: nothing to write, nothing to confirm.
+  plan = restorePlan(pages, { "index.html": "<p>A</p>", "en/index.html": "<p>a</p>" });
+  assert.deepEqual([plan.changed, plan.write], [[], []]);
+  // A page that could not be read is left alone.
+  plan = restorePlan(pages, { "index.html": null, "en/index.html": "<p>b</p>" });
+  assert.deepEqual(plan.write.map((x) => x.page), ["en/index.html"]);
+});

@@ -37,6 +37,26 @@ const badge = (env) => {
   return `<div data-labsite-badge style="padding:10px 16px;text-align:center;font:13px/1.6 system-ui,-apple-system,'Noto Sans TC',sans-serif;color:#555;background:#f6f6f5;border-top:1px solid #e2e2e0">Made with ${name}</div>`;
 };
 
+// 編輯這一頁: a browser that opened the site from the editor's 看網站
+// (…?ls-edit=on) keeps a cookie for this site, and its pages get a button back
+// to the editor at the same page. The cookie only decides whether the button
+// shows; the editor still asks who you are. ?ls-edit=off takes it away.
+const wantsEdit = (request) => /(?:^|;\s*)ls_edit=1(?:;|$)/.test(request.headers.get("Cookie") || "");
+const attr = (v) => String(v).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+export function editBar(env, slug, path) {
+  const studio = String(env.STUDIO_URL || "").trim().replace(/\/$/, "");
+  if (!/^https?:\/\//.test(studio)) return "";
+  const to = `${studio}/?edit=${encodeURIComponent(slug)}&page=${encodeURIComponent(path)}`;
+  const base = "display:flex;align-items:center;min-height:44px;text-decoration:none;font:600 15px/1 system-ui,-apple-system,'Noto Sans TC',sans-serif";
+  return (
+    `<div data-labsite-edit style="position:fixed;left:16px;bottom:16px;z-index:2147483000;display:flex;border-radius:999px;overflow:hidden;box-shadow:0 2px 10px rgba(0,0,0,.3)">` +
+    `<a data-labsite-edit-go href="${attr(to)}" style="${base};padding:0 18px;background:#0d6557;color:#fff">編輯這一頁</a>` +
+    `<a href="?ls-edit=off" title="不要在這個瀏覽器顯示這顆按鈕" aria-label="不要在這個瀏覽器顯示編輯按鈕" style="${base};padding:0 14px;background:#0a4f44;color:#fff">×</a></div>` +
+    // Which block is on screen: the editor opens with that one selected.
+    `<script>(function(){var a=document.querySelector("[data-labsite-edit-go]");if(!a)return;var h=a.href;a.addEventListener("click",function(){var s=document.querySelectorAll("body > section"),n=0,m=window.innerHeight/3;for(var i=0;i<s.length;i++){if(s[i].getBoundingClientRect().top<=m)n=i}a.href=h+"&sec="+n})})();</script>`
+  );
+}
+
 export function route(url, env) {
   const host = url.hostname.toLowerCase();
   const domain = String(env.SITE_DOMAIN || "").toLowerCase();
@@ -155,6 +175,12 @@ export async function serve(request, env, ctx, fetchImpl = fetch) {
   const r = (await hostRoute(url, env)) || route(url, env);
   if (!r) return notFound("這裡沒有網站。");
   if (r.redirect) return Response.redirect(url.origin + r.redirect, 301);
+  const flag = url.searchParams.get("ls-edit");
+  if (flag === "on" || flag === "off") {
+    url.searchParams.delete("ls-edit");
+    const cookie = `ls_edit=${flag === "on" ? 1 : ""}; Path=${r.prefix}; Max-Age=${flag === "on" ? 180 * 24 * 3600 : 0}; SameSite=Lax${url.protocol === "https:" ? "; Secure" : ""}`;
+    return new Response(null, { status: 302, headers: { Location: url.pathname + url.search, "Set-Cookie": cookie, "Cache-Control": "no-store" } });
+  }
 
   const draft = r.path.match(DRAFT);
   const tree = draft ? await draftTree(env, r.slug, draft[1]) : await publishedTree(env, r.slug);
@@ -200,13 +226,20 @@ export async function serve(request, env, ctx, fetchImpl = fetch) {
       return new Response(marked, { status, headers });
     }
   }
-  if (status === 200 && request.method === "GET" && isHtml(path) && !draft) {
+  // An editor looking at their own site (編輯這一頁) is not a visit.
+  if (status === 200 && request.method === "GET" && isHtml(path) && !draft && !wantsEdit(request)) {
     const counting = countView(env, tree.siteId, path, request);
     if (counting) ctx?.waitUntil ? ctx.waitUntil(counting) : await counting;
   }
   // Pages that get something added as they are served (the 免費版 line, the
   // form, the question window): a different ETag, so a change shows at once.
-  const extras = isHtml(path) && !draft ? await pageExtras(env, tree.siteId, tree.siteName, path, r.prefix) : null;
+  let extras = isHtml(path) && !draft ? await pageExtras(env, tree.siteId, tree.siteName, path, r.prefix) : null;
+  const bar = isHtml(path) && !draft && wantsEdit(request) ? editBar(env, r.slug, path) : "";
+  if (bar) {
+    extras = { formPart: extras?.formPart || "", tail: (extras?.tail || "") + bar, mark: (extras?.mark || "") + "e" };
+    headers["Cache-Control"] = "private, max-age=0, must-revalidate";
+    headers.Vary = "Cookie";
+  }
   if (extras) {
     headers.ETag = `"${entry.hash}-${extras.mark}"`;
     if (status === 200 && request.headers.get("If-None-Match") === headers.ETag) return new Response(null, { status: 304, headers });

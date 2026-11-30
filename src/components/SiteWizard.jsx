@@ -57,7 +57,7 @@ const dropDraft = (email) => {
   }
 };
 
-export default function SiteWizard({ p, open, onClose }) {
+export default function SiteWizard({ p, open, onClose, startPack = null }) {
   const email = p.cloud?.me?.email;
   const [draft] = useState(() => readDraft(email));
   const [resumed, setResumed] = useState(() => !!draft);
@@ -77,6 +77,16 @@ export default function SiteWizard({ p, open, onClose }) {
   const [bundle, setBundle] = useState(null);
   const [skins, setSkins] = useState([]);
   const [lang, setLang] = useState("zh");
+  // 設計展示廊: the design the teacher picked there before starting the wizard.
+  const [pinnedId, setPinnedId] = useState(null);
+  useEffect(() => {
+    const x = open && startPack ? packById(startPack) : null;
+    if (!x) return;
+    setPinnedId(x.id);
+    setPack(x);
+    setSkin(x.skin);
+    setTheme(null);
+  }, [open, startPack]);
   // Keep the draft as it changes (only once something has been written).
   useEffect(() => {
     if (!a.name.trim() && !a.about.trim()) return;
@@ -131,8 +141,10 @@ export default function SiteWizard({ p, open, onClose }) {
       const r = await p.cloudCalls.wizardPlan(a);
       setPlan(r);
       setKeep(Object.fromEntries(r.pages.map((x) => [x.page, x.keep])));
-      setSkin(r.skin);
-      setPack(packById(r.pack) || null);
+      // A design picked in 設計展示廊 stays; the AI's own choice is still shown as its recommendation.
+      const mine = packById(pinnedId);
+      setSkin(mine ? mine.skin : r.skin);
+      setPack(mine || packById(r.pack) || null);
       setOneLine(r.one_line || "");
       setFill(r.fill);
       setSlug((s) => s || slugify(a.nameEn || r.name_en));
@@ -148,6 +160,7 @@ export default function SiteWizard({ p, open, onClose }) {
   const look = theme ? { vars: theme.vars, fontUrl: theme.fontUrl } : pack ? packTheme(pack) : null;
   const profile = () => profileFromWizard({ ...a, oneLine, pack: pack?.id, tone: a.tone || pack?.tone || "", avoid: a.avoid || "" });
   const choosePack = (x) => {
+    setPinnedId(null);
     setPack(x);
     setSkin(x.skin);
     setTheme(null);
@@ -235,6 +248,11 @@ export default function SiteWizard({ p, open, onClose }) {
             {step === 0 && (
               <div className="wizard-form">
                 <p className="wizard-hint">先告訴 AI 這個研究室是誰、在做什麼、網站要給誰看。寫得越具體，規劃和文字越貼近你；沒寫到的事 AI 不會自己編。</p>
+                {pinnedId && pack && (
+                  <p className="small-note wizard-pinned" role="status">
+                    你在展示廊選了「{pack.name}」，精靈會用這套設計；到「風格」那一步還可以換。
+                  </p>
+                )}
                 <div className="wizard-row">
                   <label className="field">
                     <span>研究室中文名稱 *</span>
