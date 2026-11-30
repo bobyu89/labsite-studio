@@ -9,6 +9,9 @@ import {
   RESET_WINDOW,
   createInvite,
   redeemInvite,
+  openInvites,
+  revokeInvite,
+  revokeInvitesFor,
   endSession,
   sessionCookie,
   readCookie,
@@ -334,6 +337,12 @@ export function createApp({ fetchImpl = (...a) => fetch(...a) } = {}) {
     const url = new URL(c.req.url).origin + "/?invite=" + token;
     return c.json({ email, url, expiresAt });
   });
+  // 還沒用過的登入連結, and 撤銷: a link sent to the wrong person, or no longer needed.
+  app.get("/api/admin/invites", requireAdmin, async (c) => c.json({ invites: await openInvites(c.env) }));
+  app.delete("/api/admin/invites/:id", requireAdmin, async (c) => {
+    if (!(await revokeInvite(c.env, c.req.param("id")))) throw new RepoError(404, "這條連結已經用過、過期或撤銷了。");
+    return c.json({ invites: await openInvites(c.env) });
+  });
 
   // 邀請老師自己建立網站: a sign-in link plus the right to build one site with the wizard.
   app.post("/api/admin/build-invites", requireAdmin, async (c) => {
@@ -344,7 +353,10 @@ export function createApp({ fetchImpl = (...a) => fetch(...a) } = {}) {
   });
   app.get("/api/admin/build-invites", requireAdmin, async (c) => c.json({ invites: await buildInvites(c.env) }));
   app.delete("/api/admin/build-invites/:email", requireAdmin, async (c) => {
-    await cancelBuild(c.env, decodeURIComponent(c.req.param("email")));
+    const email = decodeURIComponent(c.req.param("email"));
+    await cancelBuild(c.env, email);
+    // The link that went with the invitation: if it was never opened, it goes too.
+    await revokeInvitesFor(c.env, email);
     return c.json({ invites: await buildInvites(c.env) });
   });
 

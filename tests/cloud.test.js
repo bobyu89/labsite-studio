@@ -2140,6 +2140,75 @@ test("AI 助手的模型: Claude models by name, GPT and Gemini once their keys 
   assert.equal((await admin("PUT", "", { models: { allowed: [] } })).status, 400);
 });
 
+/* ============ v4.38 撤銷還沒用過的登入連結 */
+test("撤銷登入連結: admin lists unused links and revokes one; a revoked link no longer signs in", async () => {
+  const env = fakeEnv({ DEV_AUTH: "off" });
+  const sung = await seed(env);
+  await addMember(env, sung.id, "teacher@lab.tw", "admin@lab.tw");
+  const app = createApp({ fetchImpl: scriptedFetch([]) });
+  const req = (method, path, { body, cookie } = {}) =>
+    app.fetch(
+      new Request("https://studio.example" + path, {
+        method,
+        headers: { ...(body ? { "Content-Type": "application/json" } : {}), ...(cookie ? { Cookie: cookie } : {}), ...(method !== "GET" ? { Origin: "https://studio.example" } : {}) },
+        body: body ? JSON.stringify(body) : undefined,
+      }),
+      env,
+    );
+  const s = await import("../cloud/src/sessions.js");
+  const signIn = async (email) => {
+    const { token } = await s.createInvite(env, email, "cli");
+    return (await req("POST", "/api/login", { body: { invite: token } })).headers.get("Set-Cookie").split(";")[0];
+  };
+  const admin = await signIn("admin@lab.tw");
+  const teacher = await signIn("teacher@lab.tw");
+  const list = async () => (await (await req("GET", "/api/admin/invites", { cookie: admin })).json()).invites;
+  assert.deepEqual(await list(), [], "used links are not listed");
+
+  // Three links out: one for the teacher, one that never expires in practice, one device link.
+  const sent = await (await req("POST", "/api/invites", { cookie: admin, body: { email: "teacher@lab.tw" } })).json();
+  const forever = await s.createInvite(env, "old@lab.tw", "admin@lab.tw", Date.now(), 80 * 365 * 24 * 3600 * 1000);
+  await req("POST", "/api/invites/self", { cookie: admin, body: {} });
+  await s.createInvite(env, "gone@lab.tw", "admin@lab.tw", Date.now() - s.INVITE_TTL - 1000);
+  const open = await list();
+  assert.deepEqual(open.map((x) => [x.email, x.kind]).sort(), [["admin@lab.tw", "device"], ["old@lab.tw", "invite"], ["teacher@lab.tw", "invite"]], "expired links are not listed");
+  assert.ok(open.every((x) => /^[0-9a-f]{64}$/.test(x.id) && x.expiresAt > Date.now() && x.createdAt));
+  const sentToken = new URL(sent.url).searchParams.get("invite");
+  assert.ok(!open.some((x) => x.id === sentToken || x.id === forever.token), "the list never holds a working link");
+
+  // Only an admin; signed out is 401.
+  const mine = open.find((x) => x.email === "teacher@lab.tw");
+  assert.equal((await req("GET", "/api/admin/invites", { cookie: teacher })).status, 403);
+  assert.equal((await req("DELETE", "/api/admin/invites/" + mine.id, { cookie: teacher })).status, 403);
+  assert.equal((await req("GET", "/api/admin/invites")).status, 401);
+  assert.equal((await req("DELETE", "/api/admin/invites/" + mine.id)).status, 401);
+
+  // 撤銷: gone from the list, and the link no longer signs in. The others still work.
+  const after = await req("DELETE", "/api/admin/invites/" + mine.id, { cookie: admin });
+  assert.equal(after.status, 200);
+  assert.deepEqual((await after.json()).invites.map((x) => x.email).sort(), ["admin@lab.tw", "old@lab.tw"]);
+  assert.equal((await req("POST", "/api/login", { body: { invite: sentToken } })).status, 401);
+  assert.equal((await req("DELETE", "/api/admin/invites/" + mine.id, { cookie: admin })).status, 404, "twice");
+  assert.equal((await req("DELETE", "/api/admin/invites/not-a-link", { cookie: admin })).status, 404);
+  assert.equal((await req("GET", "/api/me", { cookie: teacher })).status, 200, "someone already signed in stays signed in");
+  const oldId = (await list()).find((x) => x.email === "old@lab.tw").id;
+  assert.equal((await req("DELETE", "/api/admin/invites/" + oldId, { cookie: admin })).status, 200);
+  assert.equal(await s.redeemInvite(env, forever.token), null);
+
+  // A used link cannot be "revoked" (nothing to do), and stays out of the list.
+  const used = await s.createInvite(env, "teacher@lab.tw", "admin@lab.tw");
+  const usedId = (await list()).find((x) => x.email === "teacher@lab.tw").id;
+  assert.ok(await s.redeemInvite(env, used.token));
+  assert.equal(await s.revokeInvite(env, usedId), false);
+
+  // Cancelling an invitation to build a site takes its unopened link with it.
+  const build = await (await req("POST", "/api/admin/build-invites", { cookie: admin, body: { email: "new@uni.edu.tw" } })).json();
+  assert.ok((await list()).some((x) => x.email === "new@uni.edu.tw"));
+  assert.equal((await req("DELETE", "/api/admin/build-invites/" + encodeURIComponent("new@uni.edu.tw"), { cookie: admin })).status, 200);
+  assert.ok(!(await list()).some((x) => x.email === "new@uni.edu.tw"));
+  assert.equal((await req("POST", "/api/login", { body: { invite: new URL(build.url).searchParams.get("invite") } })).status, 401);
+});
+
 /* ============ v4.33 邀請老師自己建立網站 */
 test("邀請老師建立網站: a link and one wizard site for an invited teacher; a few AI requests; admin sees and cancels", async () => {
   const { readdirSync, readFileSync, statSync } = await import("node:fs");

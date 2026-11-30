@@ -36,7 +36,7 @@ import AiSettings from "../components/AiSettings";
 const fmt = (t) => (t ? new Intl.DateTimeFormat("zh-TW", { dateStyle: "medium", timeStyle: "short" }).format(t) : "");
 
 // Makes a one-time sign-in link for an email and shows it ready to copy.
-function InviteLink({ p, email, label = "登入連結" }) {
+function InviteLink({ p, email, label = "登入連結", onMade }) {
   const [link, setLink] = useState(null);
   const [error, setError] = useState(null);
   const [copied, setCopied] = useState(false);
@@ -45,6 +45,7 @@ function InviteLink({ p, email, label = "登入連結" }) {
     setCopied(false);
     try {
       setLink(await p.cloudCalls.createInvite(email));
+      onMade?.();
     } catch (e) {
       setError(e.message);
     }
@@ -80,8 +81,77 @@ function InviteLink({ p, email, label = "登入連結" }) {
   );
 }
 
+// 還沒用過的登入連結: every link that would still sign someone in, each with 撤銷
+// (sent to the wrong person, or not needed any more). tick: reload when it changes.
+const LONG_LIVED = 366 * 24 * 3600 * 1000;
+const dateOnly = (t) => new Intl.DateTimeFormat("zh-TW", { dateStyle: "medium" }).format(t);
+function OpenInvites({ p, tick }) {
+  const [list, setList] = useState(null);
+  const [busy, setBusy] = useState(null);
+  const [note, setNote] = useState(null);
+  const load = () =>
+    p.cloudCalls
+      .openInvites()
+      .then((r) => setList(r.invites))
+      .catch((e) => setNote({ ok: false, text: e.message }));
+  useEffect(() => {
+    load();
+  }, [tick]);
+  const revoke = async (x) => {
+    setBusy(x.id);
+    setNote(null);
+    try {
+      setList((await p.cloudCalls.revokeInvite(x.id)).invites);
+      setNote({ ok: true, text: `已撤銷給 ${x.email} 的連結，這條連結現在打不開了。` });
+    } catch (e) {
+      setNote({ ok: false, text: e.message });
+      load();
+    } finally {
+      setBusy(null);
+    }
+  };
+  const me = p.cloud.me.email;
+  return (
+    <div className="build-invite-list open-invites">
+      <div className="open-invites-head">
+        <h4>還沒用過的登入連結{list?.length ? `（${list.length} 條）` : ""}</h4>
+        <button type="button" className="text-link" onClick={load}>
+          重新整理
+        </button>
+      </div>
+      <p className="small-note">這些連結還能用來登入。傳錯人或不需要了，按「撤銷」，連結立刻失效；之後要用再產生一條新的。已經登入的人不受影響。</p>
+      {list === null && !note && <p className="small-note muted">讀取中</p>}
+      {list?.length === 0 && <p className="small-note muted">目前沒有還沒用過的連結。</p>}
+      {list?.length > 0 && (
+        <ul>
+          {list.map((x) => {
+            const long = x.expiresAt - Date.now() > LONG_LIVED;
+            return (
+              <li key={x.id}>
+                <span className="open-invite-email">{x.email}</span>
+                {x.kind === "device" ? <span className="build-state">換裝置用</span> : x.by !== me && <span className="muted">{x.by === "cli" ? "用指令產生" : `由 ${x.by} 產生`}</span>}
+                <span className="muted">{dateOnly(x.createdAt)}產生</span>
+                <span className={long ? "plan-low" : "muted"}>{long ? `到 ${dateOnly(x.expiresAt)} 才到期，沒在用請撤銷` : x.kind === "device" ? `${fmt(x.expiresAt)} 到期` : `${dateOnly(x.expiresAt)}到期`}</span>
+                <Button size="1" variant="soft" color="red" onClick={() => revoke(x)} disabled={busy === x.id} aria-label={"撤銷給 " + x.email + " 的登入連結"}>
+                  {busy === x.id ? "處理中" : "撤銷"}
+                </Button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {note && (
+        <span className={(note.ok ? "settings-ok" : "error-text") + " small-note"} role="status">
+          {note.text}
+        </span>
+      )}
+    </div>
+  );
+}
+
 function InviteCard({ p }) {
   const [email, setEmail] = useState("");
+  const [tick, setTick] = useState(0);
   return (
     <section className="open-card">
       <LinkSimple size={28} />
@@ -95,7 +165,8 @@ function InviteCard({ p }) {
         onChange={(e) => setEmail(e.target.value)}
         aria-label="要產生登入連結的 Email"
       />
-      <InviteLink p={p} email={email.trim()} label="產生連結" />
+      <InviteLink p={p} email={email.trim()} label="產生連結" onMade={() => setTick((t) => t + 1)} />
+      <OpenInvites p={p} tick={tick} />
     </section>
   );
 }
@@ -539,7 +610,7 @@ function CloudHome({ p, onSetPassword, setConfirm }) {
           </details>
           {me.via !== "access" && (
             <details>
-              <summary>產生登入連結</summary>
+              <summary>產生登入連結、撤銷還沒用過的連結</summary>
               <InviteCard p={p} />
             </details>
           )}

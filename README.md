@@ -131,6 +131,7 @@ npm --prefix cloud run deploy
 | 社群貼文（v4.37） | `POST /social-post`（`aiSocialPost`，2 點）→ Facebook、LinkedIn 中英、Threads 與配圖標題；`src/site/socialCard.js` 在瀏覽器用 canvas 畫 1200×630 配圖（網站自己的顏色）；`SocialPost.jsx`。平台不代發文 |
 | 招生報名表（v4.37） | `cloud/src/visitors.js`：`form:<siteId>` 設定；公開網站在指定頁（與英文頁）的 `</main>` 前加上表單（`formHtml`，含個資告知與同意）；`POST <網站>/_form` 只收同網站來源，隱藏欄位與填寫時間擋機器人，每站每天 40 筆；D1 `form_entries`（migration 0009），一年後刪除。老師專用：`GET/PUT /form`、`PUT/DELETE /form/entries/:id`；`VisitorTools.jsx` 的 `FormInbox` |
 | 訪客問答小幫手（v4.37） | `ask:<siteId>` 設定；公開網站每頁加上右下角視窗（`askHtml`）；`POST <網站>/_ask` → `answerVisitor`：已發布頁面轉成文字（依語言，最多 6 萬字）交給 Claude Haiku 5.5（`aiVisitorAnswer`），只依網站內容回答；每題 1 點算在網站點數、每天 60 題，超過時回一句請改用聯絡方式；問題記在 `events`（`ai_ask`，不記是誰）。Max 方案；`AskSettings` |
+| 撤銷登入連結（v4.38） | `cloud/src/sessions.js`：`openInvites`（還沒用過、還沒過期的連結；id 是資料庫存的雜湊，不能還原成連結）、`revokeInvite`、`revokeInvitesFor`。`GET /api/admin/invites`、`DELETE /api/admin/invites/:id`（只有管理者）。撤銷是把那一筆刪掉，已經用過的連結不動、已登入的人不受影響。取消「邀請老師自己建立網站」時，那位老師還沒打開的連結一起撤銷。介面在 `CloudShell.jsx` 的 `OpenInvites`（管理者 › 產生登入連結） |
 | 發布前檢查：無障礙與手機版（v4.25） | 缺 viewport（警示）、固定寬度超過 480px、缺 lang、h1 數量、標題層級跳過、沒有文字的連結、「點這裡」類連結、iframe 沒有 title |
 | 自動存草稿（v4.18，LabSite Cloud） | 停止輸入 20 秒後自動存成草稿，版本紀錄同一輪只留一筆；外觀的修改不自動保存。發布後可按「回到上一版」讓公開網站回到發布前的樣子 |
 | 並排預覽（v4.18） | 預覽可同時顯示電腦與手機尺寸（寬螢幕預設），兩邊都可以點選 |

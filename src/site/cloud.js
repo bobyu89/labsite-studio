@@ -84,6 +84,8 @@ export function cloudApi(fetchImpl = (...a) => fetch(...a)) {
     me: () => call("GET", "/me"),
     logout: () => call("POST", "/logout", {}),
     createInvite: (email) => call("POST", "/invites", { email }),
+    openInvites: () => call("GET", "/admin/invites"),
+    revokeInvite: (id) => call("DELETE", "/admin/invites/" + id),
     deviceLink: () => call("POST", "/invites/self", {}),
     setPassword: (password, current) => call("POST", "/password", { password, current: current || undefined }),
     passwordLogin: (email, password) => call("POST", "/login/password", { email, password }),

@@ -9320,6 +9320,22 @@ button.pi-source:hover:not(:disabled) {
   border-top: 1px solid var(--line);
   font-size: 13px;
 }
+.open-invites-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+.open-invites .small-note {
+  margin: 0 0 6px;
+}
+.open-invites li .rt-Button {
+  margin-left: auto;
+}
+.open-invite-email {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
 .build-state {
   padding: 0 7px;
   border-radius: 4px;
