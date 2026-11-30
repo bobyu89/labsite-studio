@@ -27,6 +27,7 @@ import UiSize from "../components/UiSize";
 import DeviceLogin from "../components/DeviceLogin";
 import SiteStats from "../components/SiteStats";
 import SiteWizard from "../components/SiteWizard";
+import { BuildInviteCard, BuildWelcome } from "../components/BuildInvite";
 import AdminOverview from "../components/AdminOverview";
 import { PasswordLoginForm, PasswordDialog, PasswordButton } from "../components/PasswordLogin";
 import AiSettings from "../components/AiSettings";
@@ -415,7 +416,7 @@ function CloudHome({ p, onSetPassword, setConfirm }) {
   // A teacher with one site goes straight into it once per visit (the site
   // list is one click away from the editor's back arrow).
   useEffect(() => {
-    if (me.admin || me.sites.length !== 1 || p.busy) return;
+    if (me.admin || me.build || me.sites.length !== 1 || p.busy) return;
     try {
       if (sessionStorage.getItem("labsite.autoopen") === "1") return;
       sessionStorage.setItem("labsite.autoopen", "1");
@@ -453,9 +454,12 @@ function CloudHome({ p, onSetPassword, setConfirm }) {
           </p>
         </div>
         {me.admin && <HomeTabs view={view} setView={setView} />}
-        {me.admin && <SiteWizard p={p} open={wizard} onClose={() => setWizard(false)} />}
+        {(me.admin || me.build) && <SiteWizard p={p} open={wizard} onClose={() => setWizard(false)} />}
       </div>
-      {me.via === "session" && !me.hasPassword && (
+      {me.build && (
+        <BuildWelcome me={me} compact={me.sites.length > 0} onSetPassword={onSetPassword} onStart={() => setWizard(true)} />
+      )}
+      {me.via === "session" && !me.hasPassword && !me.build && (
         <div className="message password-nudge" role="status">
           <span>
             <strong>設定一組密碼</strong>，之後換電腦或用手機，只要輸入 Email 和密碼就能登入。
@@ -472,7 +476,7 @@ function CloudHome({ p, onSetPassword, setConfirm }) {
           <button onClick={() => p.setError(null)}>關閉</button>
         </div>
       )}
-      {me.sites.length === 0 && !me.admin && (
+      {me.sites.length === 0 && !me.admin && !me.build && (
         <div className="message" role="status">
           <WarningCircle size={20} />
           <span>你的帳號（{me.email}）還沒有被加入任何網站，請聯絡管理者把你加入。</span>
@@ -497,6 +501,12 @@ function CloudHome({ p, onSetPassword, setConfirm }) {
             </span>
             <span className="muted">認識研究室 → 網站結構 → 風格 → 內容初稿 → 建立</span>
           </button>
+          {me.via !== "access" && (
+            <details>
+              <summary>邀請老師自己建立網站（傳一條連結，老師註冊後用 AI 精靈建網站）</summary>
+              <BuildInviteCard p={p} />
+            </details>
+          )}
           <details>
             <summary>新增網站（直接用模板）</summary>
             <TemplateCard p={p} />

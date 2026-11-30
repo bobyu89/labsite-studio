@@ -2076,3 +2076,104 @@ test("AI 助手的模型: the admin allows models and a default; the teacher's p
   const logged = await env.DB.prepare("SELECT detail FROM events WHERE kind = 'ai_assist' ORDER BY id DESC LIMIT 1").first();
   assert.match(logged.detail, /^〔sonnet〕/);
 });
+
+/* ============ v4.33 邀請老師自己建立網站 */
+test("邀請老師建立網站: a link and one wizard site for an invited teacher; a few AI requests; admin sees and cancels", async () => {
+  const { readdirSync, readFileSync, statSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const root = new URL("../templates/basic/", import.meta.url).pathname;
+  const files = [];
+  const walk = (dir, rel = "") => {
+    for (const f of readdirSync(dir)) {
+      const full = join(dir, f);
+      const r = rel ? rel + "/" + f : f;
+      if (statSync(full).isDirectory()) walk(full, r);
+      else if (/\.(html|js|css|json|xml|svg)$/.test(f)) files.push({ path: r, text: readFileSync(full, "utf8") });
+    }
+  };
+  walk(root);
+  const env = fakeEnv();
+  env.ASSETS = {
+    async fetch(req) {
+      return new URL(req.url).pathname === "/templates/basic.json"
+        ? new Response(JSON.stringify({ id: "basic", name: "導引", files }), { headers: { "Content-Type": "application/json" } })
+        : new Response("<!doctype html>", { headers: { "Content-Type": "text/html" } });
+    },
+  };
+  let calls = 0;
+  const plan = { name_en: "Elder Lab", pages: [{ page: "index", keep: true, purpose: "首頁" }], pack: "calm", pack_reason: "安靜", one_line: "一句話", style_words: "安靜", content: {} };
+  const app = createApp({
+    fetchImpl: scriptedFetch([
+      [
+        "api.anthropic.com/v1/messages",
+        () => {
+          calls++;
+          return { json: { id: "m", type: "message", role: "assistant", model: "claude-opus-5-5", content: [{ type: "text", text: JSON.stringify(plan) }], stop_reason: "end_turn", stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 } } };
+        },
+      ],
+    ]),
+  });
+  const as = (email) => ({ ...env, DEV_USER_EMAIL: email });
+  const call = (method, path, body, who = env) => app.request("http://localhost/api" + path, body === undefined ? { method } : jsonReq(method, body), who);
+  const he = as("he@uni.edu.tw");
+  const answers = { name: "高齡照護研究室", about: "我們研究高齡者的認知訓練與照顧者支持。" };
+
+  // Not invited: no wizard, no site, and the old admin paths are not a way round.
+  assert.equal((await call("POST", "/wizard/plan", answers, he)).status, 403);
+  assert.equal((await call("POST", "/admin/wizard/plan", answers, he)).status, 403);
+  assert.equal((await call("POST", "/sites", { template: "basic", slug: "he-lab", name: "x", wizard: {} }, he)).status, 403);
+  assert.equal((await (await call("GET", "/me", undefined, he)).json()).build, null);
+
+  // Only an admin invites; a bad Email is refused.
+  assert.equal((await call("POST", "/admin/build-invites", { email: "x@y.tw" }, he)).status, 403);
+  assert.equal((await call("POST", "/admin/build-invites", { email: "not-an-email" })).status, 400);
+  const inv = await call("POST", "/admin/build-invites", { email: "He@Uni.edu.tw" });
+  assert.equal(inv.status, 201);
+  const link = await inv.json();
+  assert.equal(link.email, "he@uni.edu.tw");
+  assert.match(link.url, /\/\?invite=[0-9a-f]{64}$/);
+  assert.ok(link.buildUntil > link.expiresAt, "the teacher has longer to build than to open the link");
+  const me = await (await call("GET", "/me", undefined, he)).json();
+  assert.deepEqual([me.sites.length, me.build.aiLeft, me.build.expiresAt], [0, 12, link.buildUntil]);
+
+  // The wizard works for the invited teacher, but not before the AI key is set (and that costs nothing).
+  assert.equal((await call("POST", "/wizard/plan", answers, he)).status, 503);
+  await call("PUT", "/admin/ai", { key: TEST_KEY });
+  assert.equal((await call("POST", "/wizard/plan", answers, he)).status, 200);
+  assert.equal((await call("POST", "/wizard/themes", { description: "溫和、安靜" }, he)).status, 502, "the canned plan is not a theme: AI error, still counted");
+  assert.equal((await (await call("GET", "/me", undefined, he)).json()).build.aiLeft, 10);
+  for (let i = 0; i < 10; i++) await call("POST", "/wizard/plan", answers, he);
+  const spent = await call("POST", "/wizard/plan", answers, he);
+  assert.equal(spent.status, 429);
+  assert.match((await spent.json()).error, /12 次/);
+  assert.equal(calls, 12, "no AI request past the limit");
+
+  // Only a wizard site from the basic template; a GitHub import is refused.
+  assert.equal((await call("POST", "/sites", { github: "bobyu89/sung-lab-website" }, he)).status, 403);
+  assert.equal((await call("POST", "/sites", { template: "basic", slug: "he-lab", name: "x" }, he)).status, 403);
+  const made = await call("POST", "/sites", { template: "basic", slug: "he-lab", name: "賀老師研究室", wizard: { fill: {}, drop: [], fields: {}, profile: { oneLine: "一句話" } } }, he);
+  assert.equal(made.status, 201);
+  const site = (await made.json()).site;
+  assert.equal(site.role, "editor");
+  const after = await (await call("GET", "/me", undefined, he)).json();
+  assert.deepEqual([after.build, after.sites.map((s) => [s.slug, s.role])], [null, [["he-lab", "editor"]]]);
+  assert.equal((await getSite(env, "he-lab")).published_commit, null, "unpublished until the teacher presses 發布");
+  // One site per invitation.
+  assert.equal((await call("POST", "/sites", { template: "basic", slug: "he-lab-2", name: "x", wizard: {} }, he)).status, 403);
+  assert.equal((await call("POST", "/wizard/plan", answers, he)).status, 403);
+
+  // The admin sees what became of each invitation, and can take one back.
+  await call("POST", "/admin/build-invites", { email: "lin@uni.edu.tw" });
+  const list = (await (await call("GET", "/admin/build-invites")).json()).invites;
+  assert.deepEqual(list.map((x) => [x.email, x.state, x.aiUsed]).sort(), [["he@uni.edu.tw", "built", 12], ["lin@uni.edu.tw", "waiting", 0]]);
+  assert.equal(list.find((x) => x.state === "built").siteId, site.id);
+  assert.equal((await call("DELETE", "/admin/build-invites/" + encodeURIComponent("lin@uni.edu.tw"), undefined, he)).status, 403);
+  const left = (await (await call("DELETE", "/admin/build-invites/" + encodeURIComponent("lin@uni.edu.tw"))).json()).invites;
+  assert.deepEqual(left.map((x) => x.email), ["he@uni.edu.tw"]);
+  assert.equal((await call("POST", "/wizard/plan", answers, as("lin@uni.edu.tw"))).status, 403);
+
+  // An invitation runs out after 30 days.
+  const { buildState, grantBuild, BUILD_TTL } = await import("../cloud/src/build.js");
+  await grantBuild(env, "old@uni.edu.tw", "admin@lab.tw", Date.now() - BUILD_TTL - 1000);
+  assert.equal(await buildState(env, "old@uni.edu.tw"), null);
+});

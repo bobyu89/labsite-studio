@@ -415,7 +415,13 @@ export default function SiteWizard({ p, open, onClose }) {
                 </Button>
               )}
             </div>
-            {step === 0 && !p.cloud?.me?.ai && <p className="small-note warn-note">需要先在「平台設定」放入 AI 金鑰，才能使用精靈；也可以改用下面的「直接用模板建立」。</p>}
+            {step === 0 && !p.cloud?.me?.ai && (
+              <p className="small-note warn-note">
+                {p.cloud?.me?.admin
+                  ? "需要先在「平台設定」放入 AI 金鑰，才能使用精靈；也可以改用下面的「直接用模板建立」。"
+                  : "平台的 AI 功能還沒開啟，請聯絡管理者。"}
+              </p>
+            )}
           </div>
           {step > 0 && (
             <aside className="wizard-preview" aria-label="首頁預覽">
