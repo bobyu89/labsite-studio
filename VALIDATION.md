@@ -1,3 +1,77 @@
+# v4.34 AI 助手換模型提供商、模型用名稱、自動
+
+日期：2026-11-30。管理者要求：可以換模型提供商（之後用 GPT、Gemini），加入 Claude Fable 5.2，不要寫「標準」而是寫模型名稱，另外有「自動」。
+
+內容
+- `src/site/aiModels.js`：Claude 模型用名稱（Fable 5.2、Opus 5.5、Sonnet 5.5、Haiku 5.5），各有等級與每次估計費用。管理者加入的 GPT／Gemini 模型存在 `custom`（公司、模型代碼、顯示名稱、等級）。
+  - 自動：`needOf` 依指令和要求判斷需要的等級（錯字、格式、潤飾、排字、精簡 → 快；翻譯、改寫、寫一段、長要求、加點溫度、更沉穩、更醒目 → 強；其他 → 一般）。`autoPick` 從開放的模型挑夠用、最便宜的一個，同級先選 Claude。
+  - 舊設定（opus／sonnet／haiku）與瀏覽器記住的選擇都會自動對應。
+  - Fable 5.2 預設不開放，不帶伺服器端 fallback。
+- `cloud/src/providers.js`：
+  - OpenAI 用 Chat Completions（`response_format: json_object`）；Gemini 用 `generateContent`（`responseMimeType: application/json`）。JSON Schema 寫進系統提示，回覆用和 Claude 相同的清理規則；包在程式碼框裡的 JSON 也能讀。
+  - 錯誤訊息：金鑰無效、額度用完、找不到模型、被擋下、沒寫完。
+  - 金鑰只寫不讀，儲存前先列出模型確認；只列聊天模型，不列 embedding、語音、圖片模型。
+- API：`PUT/DELETE /api/admin/ai/providers/:p`、`GET /api/admin/ai/providers/:p/models`；`/api/me` 只給老師目前能用的模型（沒有金鑰的公司不列）；助手回傳 `modelName`，紀錄寫成「〔Claude Opus 5.5〕…」。
+- 介面：
+  - AI 助手的模型改成下拉選單，選單下方寫這個模型擅長什麼、適合做什麼；回答標籤寫「自動：Claude Haiku 5.5」或模型名稱。
+  - 平台設定新增「其他 AI 公司（GPT、Gemini）」：放金鑰、讀取模型清單、取名稱和等級後加入；模型可以移除。
+- 價格頁改用模型名稱：Fable 5.2 算 4 次、Opus 算 2 次、Sonnet／Haiku 算 1 次，只有 MAX 可以用 Fable。
+
+驗證
+- `npm test` 285 pass：`tests/cloud.test.js` 的「AI 助手的模型」改寫，涵蓋：
+  - Claude 模型：預設三個、Haiku 與 Fable 不帶 fallback、舊名稱仍可用。
+  - OpenAI 金鑰：被拒的不會儲存，只回傳後四碼，只列聊天模型。
+  - GPT 請求：格式為 `json_object`，有系統提示，含設計規範與 JSON Schema，包在程式碼框裡的 JSON 讀得出來。
+  - Gemini 請求：用 `x-goog-api-key` 和 `application/json`。
+  - 自動：錯字 → Haiku，翻譯 → Opus（同級先 Claude），一般 → 中間等級最便宜的，潤飾指令 → Haiku。
+  - 移除 Google 金鑰後 Gemini 不再提供。
+- 本機 `--ai-mock`（模擬 OpenAI、Gemini）加 Playwright：
+  - 平台設定放入兩家金鑰，加入 GPT Mock Mini（一般）、Gemini Mock Pro（強），開放 Fable 5.2 和自動，預設設為自動。
+  - 宋老師網站的 AI 助手選單列出「自動｜Claude Fable 5.2｜Claude Opus 5.5｜Claude Sonnet 5.5｜Claude Haiku 5.5｜GPT Mock Mini｜Gemini Mock Pro」，預設停在自動。
+  - 「檢查錯字」→「自動：Claude Haiku 5.5」；「把這段翻成英文」→「自動：Claude Opus 5.5」；選 GPT、Gemini 各送一次，標籤正確。
+  - 試完恢復預設；沒有頁面錯誤。
+
+尚未驗證／已知
+- 真實的 OpenAI、Gemini 金鑰與模型都還沒接過；模型清單和回覆格式是照兩家公開 API 寫的，用模擬資料測試。
+- 模型說明只寫功能和用途，不寫價格（AI 助手選單、平台設定、使用手冊）；費用估計只留在程式裡（`usd`）供成本計算。
+- 只有 AI 助手可以換模型；其他 AI 功能仍用 Claude。
+
+# v4.33 邀請老師自己建立網站
+
+日期：2026-11-30。管理者要求：把連結推給教授後，教授先註冊，接著直接用精靈建立自己的網站。
+
+內容
+- 伺服器 `cloud/src/build.js`、`cloud/src/api.js`：
+  - `POST /api/admin/build-invites`（只有管理者）：產生一般的登入連結（14 天、一次），同時在 `settings` 存 `build:<email>`：30 天內可以建一個網站，精靈最多 30 次 AI（`src/site/buildLimits.js`）。
+  - `/api/me` 帶 `build`（到期日、剩下的 AI 次數）。
+  - `/api/wizard/plan`、`/api/wizard/themes`：管理者照舊；受邀老師要有有效邀請，先檢查有沒有 AI 金鑰（沒有金鑰不扣次數），再扣一次。用完回 429。舊的 `/api/admin/wizard/*` 走同一個檢查。
+  - `POST /api/sites`：受邀老師只能用 basic 模板加精靈資料建立，不能從 GitHub 匯入。建好後把老師加為成員（老師，可以發布）並結束邀請；網站維持未發布。
+  - `GET /api/admin/build-invites` 列出每位受邀老師的狀態（等待、已建立、已過期）、AI 次數；`DELETE` 取消。
+- 介面 `src/components/BuildInvite.jsx`：
+  - 管理者：「我的網站 › 管理者 › 邀請老師自己建立網站」，輸入 Email 產生連結和一段可以直接貼的邀請訊息；下方列出已經邀請的老師。
+  - 受邀老師：「歡迎！兩個步驟建立你的研究室網站」，第 1 步「註冊：設定密碼」，完成後第 2 步「開始建立網站」才能按，打開精靈。已經有其他網站的老師看到的是一行提示和按鈕。
+  - 精靈沒有 AI 金鑰時，對老師顯示「請聯絡管理者」，不顯示平台設定的說明。
+
+- 方案與價格頁草稿 `public/pricing.html`：三個方案、系所方案、AI 次數算法、完整比較表、常見問題；年繳／月繳切換。目前不限制任何功能，平台內也沒有連結。
+驗證
+- `npm test` 285 pass：`tests/cloud.test.js` 新增「邀請老師建立網站」：
+  - 沒受邀：精靈、建網站都 403，舊的 admin 路徑也一樣。
+  - 只有管理者能邀請，Email 格式錯 400。
+  - 沒有 AI 金鑰時 503 且不扣次數；用到第 30 次後 429，第 31 次沒有送到 AI。
+  - 從 GitHub 匯入、沒有精靈資料都 403；用精靈建立後老師是成員（老師）、網站未發布，邀請結束後不能再建第二個。
+  - 管理者看得到狀態並能取消；30 天後失效。
+- 本機 `--ai-mock` 加 Playwright：
+  - 管理者產生邀請：連結格式正確，邀請訊息含連結、到期日、三個步驟和使用說明網址；清單顯示「等待老師建立・AI 0/30」。
+  - 改用 `--invite-only`（只能用連結登入）打開邀請連結：看到兩步驟，第 2 步在設定密碼前不能按；設定密碼後可以按。
+  - 同一條連結再用一次被拒絕（401），改用剛設的 Email 和密碼登入，回到同一個畫面。
+  - 精靈：填名稱和介紹，AI 規劃（模擬），一路到建立，直接進入編輯畫面；`/api/me` 顯示這位老師有一個網站、身分老師、未發布，邀請已結束。
+  - 沒有頁面錯誤。
+
+尚未驗證／已知
+- 正式站上用真實 AI 走一次精靈。
+- 價格頁：Playwright 桌機（1280）與手機（390）沒有橫向捲動、沒有頁面錯誤，月繳切換數字正確；方案內容尚未實作成功能限制。
+- 網址代稱和已經有的網站重複時，按「建立網站」才會看到「這個網址代稱已經有人使用」，要改代稱再按一次。
+
 # v4.32 AI 助手選模型
 
 日期：2026-11-27。管理者要求：AI 助手也可以讓使用者自己選模型。

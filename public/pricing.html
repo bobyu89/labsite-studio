@@ -1,0 +1,338 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>LabSite 方案與價格</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+/* 方案與價格（草稿）: three plans side by side, the full comparison below, then the questions labs ask
+   before paying from a research grant. Same tokens as manual.html. */
+:root {
+  --paper: #f3f3f2;
+  --surface: #ffffff;
+  --ink: #171717;
+  --muted: #5c5c5c;
+  --line: #e2e2e0;
+  --accent: #b23a0a;
+  --accent-soft: #fbeee6;
+  --on-accent: #ffffff;
+  --note: #fff6e0;
+  --note-line: #ecd59a;
+  --yes: #15803d;
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.05), 0 8px 24px rgba(0, 0, 0, 0.06);
+  --font-body: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --paper: #121212; --surface: #1b1b1b; --ink: #ececec; --muted: #a8a8a8; --line: #333333;
+    --accent: #f08a5d; --accent-soft: #33221a; --on-accent: #1c0e04; --note: #2b2716; --note-line: #5d5224; --yes: #4ade80;
+    --shadow: 0 1px 2px rgba(0,0,0,.4), 0 8px 24px rgba(0,0,0,.35);
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --paper: #121212; --surface: #1b1b1b; --ink: #ececec; --muted: #a8a8a8; --line: #333333;
+  --accent: #f08a5d; --accent-soft: #33221a; --on-accent: #1c0e04; --note: #2b2716; --note-line: #5d5224; --yes: #4ade80;
+  --shadow: 0 1px 2px rgba(0,0,0,.4), 0 8px 24px rgba(0,0,0,.35);
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  padding-inline: 16px;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: 1.0625rem;
+  line-height: 1.8;
+}
+.wrap { max-width: 1120px; margin: 0 auto; padding: 40px 0 72px; }
+.top { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.brand { display: flex; gap: 10px; align-items: center; font-weight: 900; letter-spacing: 0.02em; color: var(--ink); text-decoration: none; }
+.brand .mark { width: 30px; height: 30px; border-radius: 8px; background: var(--accent); }
+.top a.back { color: var(--accent); font-weight: 700; text-decoration: none; }
+.beta {
+  margin: 24px 0 0;
+  padding: 12px 16px;
+  border: 1px solid var(--note-line);
+  border-radius: 10px;
+  background: var(--note);
+}
+.beta strong { display: block; }
+h1 { margin: 36px 0 6px; font-size: clamp(2rem, 1.4rem + 2.4vw, 2.9rem); line-height: 1.25; letter-spacing: 0.01em; }
+.lead { margin: 0; max-width: 46em; color: var(--muted); }
+.billing { display: inline-flex; margin: 24px 0 8px; padding: 4px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); }
+.billing input { position: absolute; opacity: 0; pointer-events: none; }
+.billing label { padding: 6px 16px; border-radius: 999px; cursor: pointer; font-weight: 700; font-size: 0.95rem; }
+.billing input:checked + label { background: var(--ink); color: var(--paper); }
+.billing input:focus-visible + label { outline: 2px solid var(--accent); outline-offset: 2px; }
+.billing .save { color: var(--accent); font-weight: 700; margin-left: 4px; }
+.billing input:checked + label .save { color: inherit; }
+
+.plans { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin-top: 16px; }
+.plan {
+  display: flex;
+  flex-direction: column;
+  padding: 24px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+}
+.plan.featured { border: 2px solid var(--accent); box-shadow: var(--shadow); }
+.plan .tag { align-self: flex-start; padding: 0 10px; border-radius: 999px; background: var(--accent); color: var(--on-accent); font-size: 0.8rem; font-weight: 700; }
+.plan .tag.blank { visibility: hidden; }
+.plan h2 { margin: 8px 0 0; font-size: 1.5rem; letter-spacing: 0.04em; }
+.plan .for { margin: 2px 0 0; color: var(--muted); min-height: 3.6em; }
+.price { margin: 16px 0 0; display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
+.price .num { font-size: 2.4rem; font-weight: 900; font-variant-numeric: tabular-nums; line-height: 1.1; }
+.price .per { color: var(--muted); }
+.price-note { margin: 0; min-height: 1.8em; color: var(--muted); font-size: 0.9rem; }
+.cta {
+  display: block;
+  margin: 16px 0 0;
+  padding: 10px 14px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--ink);
+  text-align: center;
+  font: inherit;
+  font-weight: 700;
+}
+.featured .cta { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.cta[aria-disabled="true"] { cursor: default; }
+.plan ul { list-style: none; margin: 20px 0 0; padding: 0; display: grid; gap: 8px; }
+.plan li { position: relative; padding-left: 28px; line-height: 1.6; }
+.plan li::before { content: "✓"; position: absolute; left: 0; color: var(--yes); font-weight: 900; }
+.plan li.soon::before { content: "◷"; color: var(--muted); }
+.plan li .muted, .muted { color: var(--muted); }
+.plan .inherit { margin: 20px 0 0; font-weight: 700; }
+
+.org {
+  display: flex;
+  gap: 16px;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-top: 16px;
+  padding: 20px 24px;
+  border: 1px dashed var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+}
+.org h2 { margin: 0; font-size: 1.2rem; }
+.org p { margin: 0; color: var(--muted); }
+
+h2.section { margin: 56px 0 4px; font-size: 1.6rem; }
+.section-lead { margin: 0 0 16px; color: var(--muted); }
+.table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+table { width: 100%; min-width: 640px; border-collapse: collapse; font-size: 0.95rem; }
+th, td { padding: 10px 14px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+thead th { position: sticky; top: 0; background: var(--surface); font-size: 1rem; }
+thead th:not(:first-child), td:not(:first-child) { text-align: center; width: 20%; }
+tbody th { font-weight: 500; }
+tr.group th { padding-top: 18px; background: var(--paper); font-weight: 900; }
+td .y { color: var(--yes); font-weight: 900; }
+td .n { color: var(--muted); }
+.ai-math { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.ai-math div { padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.ai-math strong { display: block; font-size: 1.1rem; }
+.ai-math .count { font-family: var(--font-mono); color: var(--accent); font-weight: 600; }
+details { border-bottom: 1px solid var(--line); padding: 12px 0; }
+summary { cursor: pointer; font-weight: 700; }
+details p { margin: 8px 0 0; color: var(--muted); }
+footer { margin-top: 56px; color: var(--muted); font-size: 0.9rem; }
+
+@media (max-width: 900px) {
+  .plans, .ai-math { grid-template-columns: 1fr; }
+  .plan .for { min-height: 0; }
+}
+@media print {
+  .billing, .top a.back { display: none; }
+  .plan, .table-wrap { break-inside: avoid; }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top">
+    <a class="brand" href="/"><span class="mark" aria-hidden="true"></span>LabSite</a>
+    <a class="back" href="/">回到編輯平台 →</a>
+  </div>
+
+  <p class="beta" role="note">
+    <strong>公測期間，所有功能免費使用。</strong>
+    這一頁是規劃中的方案，價格與內容可能調整；正式收費前至少一個月通知，公測期間加入的研究室另有優惠。
+  </p>
+
+  <h1>方案與價格</h1>
+  <p class="lead">每個方案都能建立網站、編輯、發布，網站不會因為方案到期而下線。差別在 AI 能用多少、能放幾個網站、有幾位成員一起編輯。</p>
+
+  <div class="billing" role="radiogroup" aria-label="付款方式">
+    <input type="radio" name="billing" id="b-year" value="year" checked>
+    <label for="b-year">年繳<span class="save">省 2 個月</span></label>
+    <input type="radio" name="billing" id="b-month" value="month">
+    <label for="b-month">月繳</label>
+  </div>
+
+  <div class="plans">
+    <section class="plan" aria-labelledby="p-free">
+      <span class="tag blank" aria-hidden="true">　</span>
+      <h2 id="p-free">免費</h2>
+      <p class="for">先試試看，或網站很少更新的研究室。</p>
+      <p class="price"><span class="num">NT$0</span></p>
+      <p class="price-note">不需要信用卡</p>
+      <span class="cta" aria-disabled="true">目前使用中</span>
+      <ul>
+        <li>1 個網站，平台提供網址</li>
+        <li>成員 3 人</li>
+        <li>AI 每月 20 次<span class="muted">（Claude Sonnet、Haiku）</span></li>
+        <li>建立網站精靈、從我的資料帶入<span class="muted">（建站時各一次）</span></li>
+        <li>自動保存、舊版本還原、發布前檢查</li>
+        <li>論文匯入、APA 匯出、QR Code</li>
+        <li>網站頁尾顯示「Made with LabSite」</li>
+      </ul>
+    </section>
+
+    <section class="plan featured" aria-labelledby="p-pro">
+      <span class="tag">多數研究室的選擇</span>
+      <h2 id="p-pro">PRO</h2>
+      <p class="for">一位老師、一個研究室，學生一起維護網站。</p>
+      <p class="price"><span class="num" data-month="NT$590" data-year="NT$492">NT$492</span><span class="per">／月</span></p>
+      <p class="price-note" data-month="月繳，隨時取消" data-year="年繳 NT$5,900（原價 NT$7,080）">年繳 NT$5,900（原價 NT$7,080）</p>
+      <span class="cta" aria-disabled="true">公測期間免費</span>
+      <p class="inherit">免費版全部，再加上：</p>
+      <ul>
+        <li>成員 15 人，學生修改、老師核准</li>
+        <li>AI 每月 150 次<span class="muted">（Claude 全系列、GPT、Gemini、自動）</span></li>
+        <li>AI 助手 12 個設計規範指令、一鍵修正</li>
+        <li>上網找老師資料、整站讀取舊網站</li>
+        <li>每月網站體檢、造訪統計</li>
+        <li>排程發布、草稿分享連結、頁面留言</li>
+        <li>GitHub 備份</li>
+        <li>移除頁尾標示</li>
+        <li class="soon">自訂網域<span class="muted">（即將推出）</span></li>
+      </ul>
+    </section>
+
+    <section class="plan" aria-labelledby="p-max">
+      <span class="tag blank" aria-hidden="true">　</span>
+      <h2 id="p-max">MAX</h2>
+      <p class="for">大型研究室、跨校團隊，或一位老師管好幾個網站。</p>
+      <p class="price"><span class="num" data-month="NT$1,490" data-year="NT$1,242">NT$1,242</span><span class="per">／月</span></p>
+      <p class="price-note" data-month="月繳，隨時取消" data-year="年繳 NT$14,900（原價 NT$17,880）">年繳 NT$14,900（原價 NT$17,880）</p>
+      <span class="cta" aria-disabled="true">公測期間免費</span>
+      <p class="inherit">PRO 全部，再加上：</p>
+      <ul>
+        <li>3 個網站<span class="muted">（例如研究室、計畫、研討會）</span></li>
+        <li>成員 50 人</li>
+        <li>AI 每月 500 次，每天上限提高到 60 次</li>
+        <li>可以用 Claude Fable 5.2</li>
+        <li>建站精靈不限次數</li>
+        <li>優先客服：1 個工作天內回覆</li>
+        <li class="soon">每個網站都能用自訂網域<span class="muted">（即將推出）</span></li>
+      </ul>
+    </section>
+  </div>
+
+  <div class="org">
+    <div>
+      <h2>系所、學院方案</h2>
+      <p>5 個以上的研究室一起使用，統一付款、統一管理成員，依網站數報價。</p>
+    </div>
+    <span class="cta" aria-disabled="true" style="margin:0">請洽平台管理者</span>
+  </div>
+
+  <h2 class="section">AI 次數怎麼算</h2>
+  <p class="section-lead">在 AI 助手裡選哪個模型，扣的次數不同；選「自動」時，依實際用到的模型計算。每月 1 日重新計算，沒用完的不累積。</p>
+  <div class="ai-math">
+    <div><strong>Claude Fable 5.2</strong><span class="count">每次算 4 次</span><p class="muted">最強，整頁改寫、長篇翻譯。只有 MAX 可用。</p></div>
+    <div><strong>Claude Opus 5.5</strong><span class="count">每次算 2 次</span><p class="muted">改寫、整段新內容、翻譯。</p></div>
+    <div><strong>Claude Sonnet 5.5</strong><span class="count">每次算 1 次</span><p class="muted">日常修改夠用。GPT、Gemini 依價位算 1 或 2 次。</p></div>
+    <div><strong>Claude Haiku 5.5</strong><span class="count">每次算 1 次</span><p class="muted">錯字、潤飾、格式這類簡單的事。</p></div>
+  </div>
+  <p class="muted">例：PRO 每月 150 次，全部用 Claude Opus 5.5 可以問 75 次；全部用 Claude Sonnet 5.5 可以問 150 次。建立網站時的精靈與資料帶入另外計算，不扣每月次數。</p>
+
+  <h2 class="section">完整比較</h2>
+  <p class="section-lead">✓ 表示包含；「即將推出」的功能上線後自動加入。</p>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th scope="col">功能</th><th scope="col">免費</th><th scope="col">PRO</th><th scope="col">MAX</th></tr>
+      </thead>
+      <tbody>
+        <tr class="group"><th scope="rowgroup" colspan="4">網站與成員</th></tr>
+        <tr><th scope="row">網站數</th><td>1</td><td>1</td><td>3</td></tr>
+        <tr><th scope="row">成員（老師、學生、助理）</th><td>3</td><td>15</td><td>50</td></tr>
+        <tr><th scope="row">學生修改、老師核准後發布</th><td><span class="y">✓</span></td><td><span class="y">✓</span></td><td><span class="y">✓</span></td></tr>
+        <tr><th scope="row">自動保存、舊版本還原、發布前檢查</th><td><span class="y">✓</span></td><td><span class="y">✓</span></td><td><span class="y">✓</span></td></tr>
+        <tr><th scope="row">排程發布、草稿分享連結、頁面留言</th><td><span class="n">—</span></td><td><span class="y">✓</span></td><td><span class="y">✓</span></td></tr>
+        <tr><th scope="row">頁尾「Made with LabSite」</th><td>顯示</td><td>可移除</td><td>可移除</td></tr>
+        <tr><th scope="row">自訂網域（即將推出）</th><td><span class="n">—</span></td><td>1 個</td><td>每個網站</td></tr>
+        <tr class="group"><th scope="rowgroup" colspan="4">AI</th></tr>
+        <tr><th scope="row">AI 助手每月次數</th><td>20</td><td>150</td><td>500</td></tr>
+        <tr><th scope="row">可用模型</th><td>Claude Sonnet、Haiku</td><td>Claude Opus、Sonnet、Haiku，GPT、Gemini，自動</td><td>PRO 全部，加上 Claude Fable 5.2</td></tr>
+        <tr><th scope="row">每個網站每天上限</th><td>5</td><td>20</td><td>60</td></tr>
+        <tr><th scope="row">設計規範指令、一鍵修正</th><td><span class="n">—</span></td><td><span class="y">✓</span></td><td><span class="y">✓</span></td></tr>
+        <tr><th scope="row">活動快報、照片說明、中英翻譯</th><td><span class="y">✓</span><span class="muted">（扣次數）</span></td><td><span class="y">✓</span></td><td><span class="y">✓</span></td></tr>
+        <tr><th scope="row">建立網站精靈</th><td>建站時一次</td><td>建站時一次</td><td>不限</td></tr>
+        <tr><th scope="row">從我的資料帶入（履歷、舊網站）</th><td>建站時一次</td><td><span class="y">✓</span></td><td><span class="y">✓</span></td></tr>
+        <tr><th scope="row">上網找老師資料、整站讀取</th><td><span class="n">—</span></td><td><span class="y">✓</span></td><td><span class="y">✓</span></td></tr>
+        <tr class="group"><th scope="rowgroup" colspan="4">內容與管理</th></tr>
+        <tr><th scope="row">論文匯入（DOI、ORCID、BibTeX）、APA 匯出</th><td><span class="y">✓</span></td><td><span class="y">✓</span></td><td><span class="y">✓</span></td></tr>
+        <tr><th scope="row">ORCID 新論文提醒</th><td><span class="n">—</span></td><td><span class="y">✓</span></td><td><span class="y">✓</span></td></tr>
+        <tr><th scope="row">網站體檢</th><td>手動</td><td>每月自動</td><td>每月自動</td></tr>
+        <tr><th scope="row">造訪統計</th><td>近 7 天</td><td>近 30 天</td><td>近 30 天</td></tr>
+        <tr><th scope="row">下載整個網站</th><td><span class="y">✓</span></td><td><span class="y">✓</span></td><td><span class="y">✓</span></td></tr>
+        <tr><th scope="row">GitHub 備份</th><td><span class="n">—</span></td><td><span class="y">✓</span></td><td><span class="y">✓</span></td></tr>
+        <tr><th scope="row">客服回覆</th><td>Email，5 個工作天</td><td>Email，2 個工作天</td><td>1 個工作天</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2 class="section">常見問題</h2>
+  <details>
+    <summary>現在要付費嗎？</summary>
+    <p>不用。公測期間所有功能免費。正式收費前至少一個月會通知，公測期間加入的研究室另有優惠。</p>
+  </details>
+  <details>
+    <summary>可以用研究計畫經費支付嗎？</summary>
+    <p>年繳方案可以提供報價單和收據，方便用研究計畫的業務費核銷。實際開立的單據種類，正式收費時公布。</p>
+  </details>
+  <details>
+    <summary>方案到期或改回免費版，網站會不見嗎？</summary>
+    <p>不會。網站照常公開，內容和舊版本都保留，只是回到免費版的限制，例如 AI 次數和成員人數。隨時都可以下載整個網站。</p>
+  </details>
+  <details>
+    <summary>AI 次數用完了怎麼辦？</summary>
+    <p>每月 1 日自動恢復。在那之前，編輯、發布和其他不用 AI 的功能都照常使用；常常不夠用的話，可以改用省錢模型或升級方案。</p>
+  </details>
+  <details>
+    <summary>我寫的內容會被拿去訓練 AI 嗎？</summary>
+    <p>不會。平台透過 Anthropic 的商業 API 使用 Claude，依其商業服務條款，送出的內容不會用來訓練模型。</p>
+  </details>
+  <details>
+    <summary>可以中途升級或降級嗎？</summary>
+    <p>可以，隨時調整，費用依剩下的天數計算。</p>
+  </details>
+
+  <footer>
+    <p>價格皆為新臺幣、含稅。本頁為規劃中的方案（草稿），以正式公告為準。</p>
+  </footer>
+</div>
+<script>
+  // 年繳／月繳: swap the numbers; the page reads correctly without this (年繳 shown).
+  for (const input of document.querySelectorAll('input[name="billing"]')) {
+    input.addEventListener("change", () => {
+      const mode = input.value;
+      for (const el of document.querySelectorAll("[data-month]")) el.textContent = el.dataset[mode];
+    });
+  }
+</script>
+</body>
+</html>

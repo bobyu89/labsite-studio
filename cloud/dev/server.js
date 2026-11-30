@@ -118,7 +118,21 @@ function mockAssist(body) {
     return { reply: "（模擬回應）我找到兩個地方可以改，確認後按套用。", changes: fields.slice(0, 2).map((f) => ({ type: "set_text", field: f.id, text: f.text + "（示範修改）" })) };
   return { reply: "（模擬回應）我準備修改這一段，確認後按套用。", changes: [{ type: "set_text", field: fields[0].id, text: fields[0].text + "（示範修改）" }] };
 }
+const json = (data) => new Response(JSON.stringify(data), { headers: { "Content-Type": "application/json" } });
+// --ai-mock also stands in for OpenAI (GPT) and Google (Gemini): any key that looks right works.
+const mockOther = async (u, init) => {
+  if (u.includes("api.openai.com/v1/models")) return json({ data: [{ id: "gpt-mock-large" }, { id: "gpt-mock-mini" }] });
+  if (u.includes("generativelanguage.googleapis.com") && u.includes("/models?"))
+    return json({ models: [{ name: "models/gemini-mock-pro", displayName: "Gemini Mock Pro", supportedGenerationMethods: ["generateContent"] }] });
+  await new Promise((r) => setTimeout(r, 600));
+  const body = JSON.parse(init?.body || "{}");
+  if (u.includes("api.openai.com/v1/chat/completions"))
+    return json({ choices: [{ message: { content: JSON.stringify(mockAssist({ messages: body.messages })) }, finish_reason: "stop" }] });
+  const messages = (body.contents || []).map((c) => ({ role: c.role === "model" ? "assistant" : "user", content: c.parts?.[0]?.text || "" }));
+  return json({ candidates: [{ content: { parts: [{ text: JSON.stringify(mockAssist({ messages })) }] }, finishReason: "STOP" }] });
+};
 const mockFetch = async (url, init) => {
+  if (/api\.openai\.com|generativelanguage\.googleapis\.com/.test(String(url))) return mockOther(String(url), init);
   if (!String(url).includes("api.anthropic.com")) return fetch(url, init);
   if (String(url).includes("/v1/models/"))
     return new Response(JSON.stringify({ id: "claude-opus-5-5", type: "model", display_name: "Claude Opus 5.5", created_at: "2026-01-01T00:00:00Z" }), {

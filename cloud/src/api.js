@@ -36,7 +36,10 @@ import { packById } from "../../src/site/stylePacks.js";
 import { enc as utf8enc, dec as utf8dec } from "./bytes.js";
 import { adminOverview } from "./overview.js";
 import { crawlSite } from "./webText.js";
-import { aiProfileImport, aiFindTeacher, aiThemes, aiAssist, aiDescribePhoto, aiQuickNews, aiSitePlan, aiHealth, aiUsage, aiConfig, aiEnabledFor, aiAdminView, saveAiSettings, removeAiKey, testAiKey } from "./ai.js";
+import { grantBuild, buildState, useBuildAi, finishBuild, cancelBuild, buildInvites } from "./build.js";
+import { aiProfileImport, aiFindTeacher, aiThemes, aiAssist, aiDescribePhoto, aiQuickNews, aiSitePlan, aiHealth, aiUsage, aiConfig, aiEnabledFor, aiAdminView, saveAiSettings, removeAiKey, testAiKey, usableModels } from "./ai.js";
+import { saveProviderKey, listProviderModels, providerKeys } from "./providers.js";
+import { modelName } from "../../src/site/aiModels.js";
 import {
   RepoError,
   isAdmin,
@@ -216,8 +219,10 @@ export function createApp({ fetchImpl = (...a) => fetch(...a) } = {}) {
       admin: user.admin,
       via: user.via,
       hasPassword: user.via === "session" ? await hasPassword(c.env, user.email) : false,
+      // 邀請老師自己建立網站: the wizard is open to this teacher until they build one.
+      build: user.admin ? null : await buildState(c.env, user.email),
       ai: !!ai.key,
-      aiModels: ai.models,
+      aiModels: usableModels(ai),
       aiOff: sites.filter((s) => ai.off.has(s.id)).map((s) => s.id),
       sites: await (async () => {
         const keys = sites.flatMap((s) => ["review:" + s.id, "schedule:" + s.id, "health:" + s.id]);
@@ -252,6 +257,19 @@ export function createApp({ fetchImpl = (...a) => fetch(...a) } = {}) {
     const { token, expiresAt } = await createInvite(c.env, email, c.get("user").email);
     const url = new URL(c.req.url).origin + "/?invite=" + token;
     return c.json({ email, url, expiresAt });
+  });
+
+  // 邀請老師自己建立網站: a sign-in link plus the right to build one site with the wizard.
+  app.post("/api/admin/build-invites", requireAdmin, async (c) => {
+    const body = await c.req.json().catch(() => ({}));
+    const grant = await grantBuild(c.env, body.email, c.get("user").email);
+    const { token, expiresAt } = await createInvite(c.env, grant.email, c.get("user").email);
+    return c.json({ email: grant.email, url: new URL(c.req.url).origin + "/?invite=" + token, expiresAt, buildUntil: grant.expiresAt }, 201);
+  });
+  app.get("/api/admin/build-invites", requireAdmin, async (c) => c.json({ invites: await buildInvites(c.env) }));
+  app.delete("/api/admin/build-invites/:email", requireAdmin, async (c) => {
+    await cancelBuild(c.env, decodeURIComponent(c.req.param("email")));
+    return c.json({ invites: await buildInvites(c.env) });
   });
 
   // Set or change your password. Changing needs the current one, except right
@@ -323,6 +341,32 @@ export function createApp({ fetchImpl = (...a) => fetch(...a) } = {}) {
     return c.json({ done, view: await backupAdminView(c.env) });
   });
 
+  // OpenAI / Google keys for the AI 助手: checked by listing the models, stored write-only.
+  const PROVIDER_ENV = { openai: "OPENAI_API_KEY", google: "GEMINI_API_KEY" };
+  app.put("/api/admin/ai/providers/:p", requireAdmin, async (c) => {
+    const p = c.req.param("p");
+    if (!PROVIDER_ENV[p]) throw new RepoError(404, "不認得這個 AI 公司。");
+    if (c.env[PROVIDER_ENV[p]]) throw new RepoError(409, `金鑰目前由 Cloudflare 的 ${PROVIDER_ENV[p]} 設定提供，請到 Cloudflare 更換。`);
+    const body = await c.req.json().catch(() => ({}));
+    const key = String(body.key || "").trim();
+    await saveProviderKey(c.env, p, key, c.get("user").email, Date.now(), true);
+    const models = await listProviderModels(p, key, fetchImpl);
+    await saveProviderKey(c.env, p, key, c.get("user").email);
+    return c.json({ view: await aiAdminView(c.env), models });
+  });
+  app.delete("/api/admin/ai/providers/:p", requireAdmin, async (c) => {
+    const p = c.req.param("p");
+    if (!PROVIDER_ENV[p]) throw new RepoError(404, "不認得這個 AI 公司。");
+    if (c.env[PROVIDER_ENV[p]]) throw new RepoError(409, `金鑰目前由 Cloudflare 的 ${PROVIDER_ENV[p]} 設定提供，請到 Cloudflare 移除。`);
+    await saveProviderKey(c.env, p, null);
+    return c.json(await aiAdminView(c.env));
+  });
+  app.get("/api/admin/ai/providers/:p/models", requireAdmin, async (c) => {
+    const p = c.req.param("p");
+    if (!PROVIDER_ENV[p]) throw new RepoError(404, "不認得這個 AI 公司。");
+    return c.json({ models: await listProviderModels(p, (await providerKeys(c.env))[p], fetchImpl) });
+  });
+
   app.post("/api/admin/ai/test", requireAdmin, async (c) => {
     const body = await c.req.json().catch(() => ({}));
     return c.json(await testAiKey(c.env, body.key, fetchImpl));
@@ -334,18 +378,38 @@ export function createApp({ fetchImpl = (...a) => fetch(...a) } = {}) {
     if (!config.key) throw new RepoError(503, "AI 功能尚未設定（管理者需要在「平台設定」放入 API 金鑰）。");
     return config.key;
   };
-  app.post("/api/admin/wizard/plan", requireAdmin, async (c) => {
+  // Admins, and teachers invited to build their own site (a few AI requests each).
+  const wizardAccess = async (c, next) => {
+    const user = c.get("user");
+    if (!user.admin) {
+      if (!(await buildState(c.env, user.email))) return c.json({ error: "只有管理者，或收到「建立網站」邀請的老師可以使用精靈。" }, 403);
+      // The key is checked first, so a missing key does not use up a request.
+      await wizardKey(c);
+      await useBuildAi(c.env, user.email);
+    }
+    await next();
+  };
+  const plan = async (c) => {
     const body = await c.req.json().catch(() => ({}));
     return c.json(await aiSitePlan(c.env, body, fetchImpl, await wizardKey(c)));
-  });
-  app.post("/api/admin/wizard/themes", requireAdmin, async (c) => {
+  };
+  const themes = async (c) => {
     const body = await c.req.json().catch(() => ({}));
     return c.json({ themes: await aiThemes(c.env, body.description, fetchImpl, await wizardKey(c)) });
-  });
+  };
+  app.post("/api/wizard/plan", wizardAccess, plan);
+  app.post("/api/wizard/themes", wizardAccess, themes);
+  app.post("/api/admin/wizard/plan", wizardAccess, plan);
+  app.post("/api/admin/wizard/themes", wizardAccess, themes);
 
   /* --------------------------------------------------------- sites */
-  app.post("/api/sites", requireAdmin, async (c) => {
+  app.post("/api/sites", async (c) => {
     const body = await c.req.json().catch(() => ({}));
+    const user = c.get("user");
+    // An invited teacher may build one site, from the wizard only; it becomes theirs.
+    const builder = !user.admin && (await buildState(c.env, user.email));
+    if (!user.admin && !(builder && body.template === "basic" && body.wizard))
+      return c.json({ error: builder ? "請用「建立網站精靈」建立網站。" : "只有管理者可以做這件事。" }, 403);
     if (body.template) {
       let files = personalize(applySkin(await templateFiles(c.env, c.req.url, body.template), body.skin), { name: body.name });
       // 建立網站精靈: the AI drafts, chosen pages, 研究室資料 and colours (wizard.js).
@@ -363,7 +427,11 @@ export function createApp({ fetchImpl = (...a) => fetch(...a) } = {}) {
         const profile = cleanProfile(body.wizard.profile);
         if (Object.keys(profile).length) await setSetting(c.env, "lab:" + site.id, JSON.stringify(profile), c.get("user").email);
       }
-      return c.json({ site: siteView(c.env, site), files: files.length }, 201);
+      if (builder) {
+        await addMember(c.env, site.id, user.email, user.email);
+        await finishBuild(c.env, user.email, site.id);
+      }
+      return c.json({ site: { ...siteView(c.env, site), role: "editor" }, files: files.length }, 201);
     }
     const { owner, repo } = parseRepo(body.github);
     const { ref, files } = await fetchRepoFiles({
@@ -545,8 +613,10 @@ export function createApp({ fetchImpl = (...a) => fetch(...a) } = {}) {
   app.post("/api/sites/:id/assistant", async (c) => {
     const { site, config, remaining } = await aiGate(c);
     const body = await c.req.json().catch(() => ({}));
-    const result = await aiAssist(c.env, body, fetchImpl, config.key, Date.now(), await labText(c.env, site), config.models);
-    await logEvent(c.env, site.id, "ai_assist", null, c.get("user").email, `〔${result.model}〕` + (body.command ? "[" + String(body.command).slice(0, 20) + "] " : "") + String(body.message || "").slice(0, 300));
+    const models = usableModels(config);
+    const result = await aiAssist(c.env, body, fetchImpl, config.key, Date.now(), await labText(c.env, site), models, config.providerKeys);
+    result.modelName = modelName(result.model, models);
+    await logEvent(c.env, site.id, "ai_assist", null, c.get("user").email, `〔${result.modelName}〕` + (body.command ? "[" + String(body.command).slice(0, 20) + "] " : "") + String(body.message || "").slice(0, 300));
     return c.json({ ...result, remaining });
   });
 
