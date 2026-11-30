@@ -41,6 +41,7 @@ import { aiProfileImport, aiFindTeacher, aiThemes, aiAssist, aiDescribePhoto, ai
 import { saveProviderKey, listProviderModels, providerKeys } from "./providers.js";
 import { aiSocialPost, aiReportSummary } from "./aiExtras.js";
 import { papersView, checkPapers, dismissPapers, checkAllPapers } from "./papers.js";
+import { visitorSettings, saveForm, saveAsk, formEntries, markEntry, deleteEntry, unreadForms, purgeForms, askedQuestions } from "./visitors.js";
 import { modelName } from "../../src/site/aiModels.js";
 import { FEATURE_POINTS, assistPoints } from "../../src/site/aiPoints.js";
 import { planRecords, resolvePlan, sitePlan, setPlan, joinPlan } from "./plans.js";
@@ -279,6 +280,7 @@ export function createApp({ fetchImpl = (...a) => fetch(...a) } = {}) {
     const records = await planRecords(c.env);
     const plans = new Map(sites.map((s) => [s.id, resolvePlan(records, s.id)]));
     const month = sites.length ? await aiMonthBySite(c.env) : new Map();
+    const unread = sites.length ? await unreadForms(c.env) : new Map();
     const monthOf = (plan) => plan.group.reduce((n, id) => n + (month.get(id) || 0), 0);
     return c.json({
       email: user.email,
@@ -303,6 +305,8 @@ export function createApp({ fetchImpl = (...a) => fetch(...a) } = {}) {
           review: JSON.parse(extra["review:" + s.id] || "null"),
           schedule: JSON.parse(extra["schedule:" + s.id] || "null"),
           health: JSON.parse(extra["health:" + s.id] || "null"),
+          // 招生報名表: entries a teacher has not read yet (teachers only).
+          inbox: s.role === "contributor" ? 0 : unread.get(s.id) || 0,
           // 新論文自動上架: papers on ORCID that are not on the site yet.
           papers: plans.get(s.id).features.includes("papers") ? (JSON.parse(extra["papers:" + s.id] || "null")?.items || []).length : 0,
         }));
@@ -961,6 +965,50 @@ export function createApp({ fetchImpl = (...a) => fetch(...a) } = {}) {
   });
 
   // 活動快報: a sentence (and a photo) → a news draft in both languages.
+  // 招生報名表 and 訪客問答: settings and what came in. Visitors' details and
+  // questions are for the site's teachers only.
+  const teachersOnly = async (c, next) => {
+    if (c.get("role") !== "editor") throw new RepoError(403, "只有老師可以看報名資料和訪客的問題。");
+    await next();
+  };
+  app.get("/api/sites/:id/form", teachersOnly, async (c) => {
+    const id = c.get("site").id;
+    return c.json({ settings: (await visitorSettings(c.env, id)).form, entries: await formEntries(c.env, id) });
+  });
+  app.put("/api/sites/:id/form", teachersOnly, needFeature("forms"), async (c) => {
+    const site = c.get("site");
+    const body = await c.req.json().catch(() => ({}));
+    if (body.on === true && !site.published_commit) throw new RepoError(400, "網站還沒發布，訪客看不到表單。請先發布網站再開啟。");
+    await saveForm(c.env, site.id, body, c.get("user").email);
+    await logEvent(c.env, site.id, "form", null, c.get("user").email, body.on === true ? "開啟報名表" : "關閉報名表");
+    return c.json({ settings: (await visitorSettings(c.env, site.id)).form });
+  });
+  app.put("/api/sites/:id/form/entries/:eid", teachersOnly, async (c) => {
+    const body = await c.req.json().catch(() => ({}));
+    await markEntry(c.env, c.get("site").id, Number(c.req.param("eid")), body.read !== false);
+    return c.json({ entries: await formEntries(c.env, c.get("site").id) });
+  });
+  app.delete("/api/sites/:id/form/entries/:eid", teachersOnly, async (c) => {
+    await deleteEntry(c.env, c.get("site").id, Number(c.req.param("eid")));
+    return c.json({ entries: await formEntries(c.env, c.get("site").id) });
+  });
+  app.get("/api/sites/:id/ask", teachersOnly, async (c) => {
+    const id = c.get("site").id;
+    return c.json({ settings: (await visitorSettings(c.env, id)).ask, questions: await askedQuestions(c.env, id) });
+  });
+  app.put("/api/sites/:id/ask", teachersOnly, needFeature("ask"), async (c) => {
+    const site = c.get("site");
+    const body = await c.req.json().catch(() => ({}));
+    if (body.on === true) {
+      const config = await aiConfig(c.env);
+      if (!aiEnabledFor(config, site.id)) throw new RepoError(400, "這個網站沒有開啟 AI，訪客問答沒辦法回答。");
+      if (!site.published_commit) throw new RepoError(400, "網站還沒發布。請先發布網站再開啟。");
+    }
+    await saveAsk(c.env, site.id, body, c.get("user").email);
+    await logEvent(c.env, site.id, "ask", null, c.get("user").email, body.on === true ? "開啟訪客問答" : "關閉訪客問答");
+    return c.json({ settings: (await visitorSettings(c.env, site.id)).ask });
+  });
+
   // 新論文自動上架: what the weekly check found; look now; done with these.
   app.get("/api/sites/:id/papers", async (c) => c.json(hasFeature(await planFor(c), "papers") ? await papersView(c.env, c.get("site").id) : { orcid: null, checkedAt: null, items: [] }));
   app.post("/api/sites/:id/papers/check", needFeature("papers"), async (c) => {
@@ -1130,6 +1178,7 @@ export default {
             .then(() => moveSitesOffSheets(env).catch(() => []))
             .then(() => applyPatches(env).catch(() => []))
             .then(() => checkAllPapers(env).catch(() => []))
+            .then(() => purgeForms(env).catch(() => null))
             .then(() => backupAll(env)),
     ),
 };

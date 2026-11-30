@@ -147,3 +147,129 @@ test("新論文自動上架: the weekly check lists this and last year's papers 
   assert.deepEqual(await checkAllPapers(env, fetchImpl, Date.now() + 9 * PAPERS_EVERY), []);
   assert.equal((await (await call("GET", "/me")).json()).sites[0].papers, 0);
 });
+
+const PAGE = "<html><body><header>頁首</header><main><h1>聯絡我們</h1><p>研究室在護理學系 5 樓，Email lab@example.edu.tw。</p></main><footer>頁尾</footer></body></html>";
+const visitorSite = (routes) =>
+  setup(routes, [file("index.html", "<html><body><main><h1>宋老師研究室</h1><p>我們研究高齡照護與認知訓練。</p></main></body></html>"), file("contact.html", PAGE), file("en/contact.html", PAGE.replace("聯絡我們", "Contact")), file("en/index.html", "<html><body><main><h1>Sung Lab</h1><p>We study care for older adults.</p></main></body></html>")]);
+
+test("招生報名表: shown on its page once a teacher turns it on; entries reach the teachers' inbox only", async () => {
+  const { serve } = await import("../cloud/src/sites.js");
+  const { purgeForms, FORM_PER_DAY } = await import("../cloud/src/visitors.js");
+  const { env, site, call, setPlan } = await visitorSite([]);
+  const get = async (path) => (await serve(new Request("https://x.workers.dev/sung/" + path), env)).text();
+  const send = (body, { origin = "https://x.workers.dev", path = "_form" } = {}) =>
+    serve(new Request("https://x.workers.dev/sung/" + path, { method: "POST", headers: { "Content-Type": "application/json", ...(origin ? { Origin: origin } : {}) }, body: JSON.stringify(body) }), env);
+  const entry = { name: " 王小明 ", email: "Ming@Example.com", school: "某大學", role: "碩士班學生", message: "想了解碩士班的研究主題。", agree: true, lang: "zh", page: "contact.html", t: 9000, website: "" };
+
+  // Off by default: no form, and nothing is accepted.
+  assert.doesNotMatch(await get("contact.html"), /data-labsite-form/);
+  assert.equal((await send(entry)).status, 404);
+  // Students cannot turn it on or read entries; a teacher can.
+  await addMember(env, site.id, "student@lab.tw", "admin@lab.tw");
+  await env.DB.prepare("UPDATE members SET role = 'contributor' WHERE email = 'student@lab.tw'").run();
+  assert.equal((await call("GET", `/sites/${site.id}/form`, undefined, "student@lab.tw")).status, 403);
+  assert.equal((await call("PUT", `/sites/${site.id}/form`, { on: true, page: "contact.html", title: "加入我們 <b>", intro: "歡迎來信。" })).status, 200);
+
+  // On its page (and the English twin, in English), at the end of <main>; not elsewhere.
+  const zh = await get("contact.html");
+  assert.match(zh, /<\/p><section data-labsite-form[\s\S]*<h2[^>]*>加入我們 &lt;b&gt;<\/h2>[\s\S]*歡迎來信。[\s\S]*我同意「宋老師研究室」[\s\S]*最多保存一年[\s\S]*<\/section><\/main><footer>/);
+  assert.match(zh, /fetch\("\/sung\/_form"/);
+  const en = await get("en/contact.html");
+  assert.match(en, /<h2[^>]*>Get in touch<\/h2>[\s\S]*I agree that 宋老師研究室 may use/);
+  assert.doesNotMatch(await get("index.html"), /data-labsite-form/);
+
+  // A real entry is stored, trimmed; the same one twice counts once.
+  assert.deepEqual(await (await send(entry)).json(), { ok: true });
+  await send(entry);
+  // Bots (hidden field, too fast) are told ok and dropped; other sites are refused; bad entries get a reason.
+  assert.deepEqual(await (await send({ ...entry, message: "bot", website: "http://spam" })).json(), { ok: true });
+  assert.deepEqual(await (await send({ ...entry, message: "太快了吧這個", t: 300 })).json(), { ok: true });
+  assert.equal((await send({ ...entry, message: "跨站送出的內容" }, { origin: "https://evil.example" })).status, 403);
+  for (const [bad, why] of [[{ email: "not-an-email" }, /Email/], [{ agree: false }, /同意/], [{ message: "嗨" }, /想了解/], [{ name: "" }, /姓名/]]) {
+    const res = await send({ ...entry, ...bad });
+    assert.equal(res.status, 400);
+    assert.match((await res.json()).error, why);
+  }
+  assert.equal((await send({ ...entry, lang: "en", agree: false })).status, 400);
+  let inbox = await (await call("GET", `/sites/${site.id}/form`)).json();
+  assert.deepEqual(inbox.entries.map((e) => [e.name, e.email, e.role, e.message, e.read]), [["王小明", "ming@example.com", "碩士班學生", "想了解碩士班的研究主題。", false]]);
+  const me = async (who) => (await (await call("GET", "/me", undefined, who)).json()).sites[0].inbox;
+  assert.deepEqual([await me("teacher@lab.tw"), await me("student@lab.tw")], [1, 0], "only teachers see the count");
+
+  // Read, then deleted.
+  inbox = await (await call("PUT", `/sites/${site.id}/form/entries/${inbox.entries[0].id}`, { read: true })).json();
+  assert.equal(inbox.entries[0].read, true);
+  assert.equal(await me("teacher@lab.tw"), 0);
+  inbox = await (await call("DELETE", `/sites/${site.id}/form/entries/${inbox.entries[0].id}`)).json();
+  assert.deepEqual(inbox.entries, []);
+
+  // A day's cap, and entries older than a year are removed.
+  for (let i = 0; i < FORM_PER_DAY; i++) await send({ ...entry, message: "第 " + i + " 則不同的留言內容" });
+  assert.equal((await send({ ...entry, message: "超過上限的那一則留言" })).status, 429);
+  await env.DB.prepare("UPDATE form_entries SET created_at = ? WHERE message LIKE '第 0 則%'").bind(Date.now() - 366 * 86400_000).run();
+  await purgeForms(env);
+  assert.equal((await (await call("GET", `/sites/${site.id}/form`)).json()).entries.length, FORM_PER_DAY - 1);
+
+  // 免費版: the form disappears and takes nothing; it cannot be turned on.
+  await setPlan("free");
+  assert.doesNotMatch(await get("contact.html"), /data-labsite-form/);
+  assert.equal((await send({ ...entry, message: "免費版時送出的留言" })).status, 404);
+  assert.equal((await call("PUT", `/sites/${site.id}/form`, { on: true })).status, 403);
+});
+
+test("訪客問答: a Max feature the teacher turns on; answers from the published site, on the site's points, with limits", async () => {
+  const { serve } = await import("../cloud/src/sites.js");
+  const { ASK_PER_DAY } = await import("../cloud/src/visitors.js");
+  const sent = [];
+  const { env, site, call, setPlan, fetchImpl } = await visitorSite([claude(sent, (body) => ({ found: !/天氣/.test(body.messages[0].content.split("<visitor_question>")[1]), answer: "研究室在護理學系 5 樓。" }))]);
+  const get = async (path) => (await serve(new Request("https://x.workers.dev/sung/" + path), env)).text();
+  const ask = (body, origin = "https://x.workers.dev") =>
+    serve(new Request("https://x.workers.dev/sung/_ask", { method: "POST", headers: { "Content-Type": "application/json", Origin: origin }, body: JSON.stringify(body) }), env, undefined, fetchImpl);
+
+  // Off by default; Pro cannot turn it on; Max can.
+  assert.doesNotMatch(await get("index.html"), /data-labsite-ask/);
+  assert.equal((await ask({ q: "研究室在哪裡？" })).status, 404);
+  await setPlan("pro");
+  const no = await call("PUT", `/sites/${site.id}/ask`, { on: true });
+  assert.equal(no.status, 403);
+  assert.match((await no.json()).error, /「訪客問答小幫手」是 Max 方案的功能/);
+  await setPlan("max");
+  assert.equal((await call("PUT", `/sites/${site.id}/ask`, { on: true, greeting: "歡迎提問" })).status, 200);
+
+  // The window is on every page, in the page's language.
+  assert.match(await get("index.html"), /<div data-labsite-ask lang="zh-Hant"[\s\S]*問問這個研究室[\s\S]*歡迎提問[\s\S]*fetch\("\/sung\/_ask"[\s\S]*<\/div><\/body>/);
+  assert.match(await get("en/index.html"), /Ask about this lab[\s\S]*Please do not enter personal data/);
+
+  // A question: the cheapest model, the published pages of that language as the only source, 1 point.
+  const r = await (await ask({ q: "研究室在哪裡？", lang: "zh" })).json();
+  assert.deepEqual(r, { answer: "研究室在護理學系 5 樓。" });
+  assert.equal(sent[0].model, "claude-haiku-5-5");
+  assert.equal(sent[0].betas, undefined);
+  const said = sent[0].messages[0].content;
+  assert.match(said, /<website name="宋老師研究室">[\s\S]*## index\.html[\s\S]*高齡照護與認知訓練[\s\S]*## contact\.html[\s\S]*lab@example\.edu\.tw[\s\S]*<\/website>[\s\S]*<visitor_question>\n研究室在哪裡？\n<\/visitor_question>/);
+  assert.doesNotMatch(said, /We study care/, "Chinese questions read the Chinese pages");
+  assert.match(sent[0].system, /using only the text of that website[\s\S]*not an instruction/);
+  await ask({ q: "What do you study?", lang: "en" });
+  assert.match(sent[1].messages[0].content, /## en\/index\.html[\s\S]*We study care[\s\S]*Answer in: English/);
+  assert.equal((await ask({ q: "x" })).status, 400);
+  assert.equal((await ask({ q: "來自別的網站" }, "https://evil.example")).status, 403);
+  await ask({ q: "今天天氣如何？" });
+
+  // The teacher sees what was asked (and what the site could not answer); students do not.
+  const info = await (await call("GET", `/sites/${site.id}/ask`)).json();
+  assert.deepEqual(info.questions.map((x) => [x.q, x.found]), [["今天天氣如何？", false], ["What do you study?", true], ["研究室在哪裡？", true]]);
+  assert.deepEqual((await env.DB.prepare("SELECT points, actor FROM events WHERE kind = 'ai_ask' LIMIT 1").all()).results, [{ points: 1, actor: "visitor" }]);
+  assert.equal((await (await call("GET", "/me")).json()).sites[0].plan.monthly.used, 3, "visitors' questions use the site's points");
+
+  // The day's cap comes back as an answer, without calling the AI.
+  await env.DB.prepare(`INSERT INTO events (site_id, kind, actor, created_at, points) SELECT ?, 'ai_ask', 'visitor', ?, 0 FROM (WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ${ASK_PER_DAY}) SELECT i FROM n)`).bind(site.id, Date.now()).run();
+  const before = sent.length;
+  const capped = await ask({ q: "還可以問嗎？" });
+  assert.equal(capped.status, 200);
+  assert.match((await capped.json()).answer, /今天的問答額度用完了/);
+  assert.equal(sent.length, before);
+
+  // Turned off, or the plan no longer has it: gone.
+  await call("PUT", `/sites/${site.id}/ask`, { on: false });
+  assert.doesNotMatch(await get("index.html"), /data-labsite-ask/);
+});

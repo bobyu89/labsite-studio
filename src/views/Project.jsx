@@ -70,6 +70,7 @@ import ProfileImport from "../components/ProfileImport";
 import SocialPost from "../components/SocialPost";
 import AnnualReport from "../components/AnnualReport";
 import NewPapers from "../components/NewPapers";
+import { FormInbox, AskSettings } from "../components/VisitorTools";
 import { FEATURES, planWith } from "../site/plans.js";
 import { PasswordDialog } from "../components/PasswordLogin";
 import Tour, { tourDone } from "../components/Tour";
@@ -230,6 +231,8 @@ export default function Project({ p, device, setDevice, setConfirm }) {
   const [socialOpen, setSocialOpen] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
   const [papersOpen, setPapersOpen] = useState(false);
+  const [formOpen, setFormOpen] = useState(false);
+  const [askOpen, setAskOpen] = useState(false);
   // Right after the 建立網站精靈: 從我的資料帶入 opens first, to fill the new site.
   const [importWelcome, setImportWelcome] = useState(false);
   const openedSite = p.project?.source.kind === "cloud" && p.project.source.writable ? p.project.source.site.id : null;
@@ -563,6 +566,7 @@ export default function Project({ p, device, setDevice, setConfirm }) {
   const gated = (f, fn) => go(() => (planHas(f) ? fn() : p.setError(`「${FEATURES[f]}」是 ${planWith(f)} 方案的功能，這個網站目前是${p.cloudSite.plan.name}。`)));
   const planTag = (f) => (planHas(f) ? "" : `（${planWith(f)}）`);
   const startTiles = [
+    isCloud && p.cloudSite?.inbox > 0 && { id: "inbox-new", icon: <Tray size={30} />, title: `有 ${p.cloudSite.inbox} 筆新的報名／詢問`, text: "來自網站上的報名表", run: go(() => setFormOpen(true)) },
     isCloud && p.cloudSite?.papers > 0 && { id: "papers-new", icon: <BookOpen size={30} />, title: `ORCID 有 ${p.cloudSite.papers} 篇新論文`, text: "AI 寫好了消息草稿，看過再加入", run: go(() => setPapersOpen(true)), tone: "ai" },
     aiOn && { id: "import", icon: <FileArrowUp size={30} />, title: "從我的資料帶入", text: "履歷或舊網站，AI 整理好放進網站", run: go(() => setImportOpen(true)), tone: "ai" },
     { id: "health", icon: <Heartbeat size={30} />, title: "網站體檢", text: "看一遍全站，列出最該先處理的事", run: go(() => setHealth(true)), tone: "ai" },
@@ -577,6 +581,8 @@ export default function Project({ p, device, setDevice, setConfirm }) {
     { id: "site", icon: <AddressBook size={30} />, title: "改電話、地址、Email", text: "研究室資料，全站一起更新", run: go(() => setTab("site")) },
     isCloud && aiOn && hasNews && p.news?.ok && { id: "social", icon: <ShareNetwork size={30} />, title: "社群貼文" + planTag("social"), text: "一則消息變成 Facebook、LinkedIn 貼文和配圖", run: gated("social", () => setSocialOpen(true)), tone: "ai" },
     isCloud && publicationPages(p.pages).length > 0 && { id: "papers", icon: <BookOpen size={30} />, title: "新論文自動上架" + planTag("papers"), text: "每週看一次 ORCID，新論文附上消息草稿", run: gated("papers", () => setPapersOpen(true)), tone: "ai" },
+    isCloud && !contributor && { id: "form", icon: <Tray size={30} />, title: "招生報名表" + planTag("forms"), text: "網站上放一張表單，報名資料收在這裡", run: gated("forms", () => setFormOpen(true)) },
+    isCloud && !contributor && aiOn && { id: "ask", icon: <ChatsCircle size={30} />, title: "訪客問答小幫手" + planTag("ask"), text: "訪客提問，AI 依網站內容回答", run: gated("ask", () => setAskOpen(true)), tone: "ai" },
     isCloud && { id: "report", icon: <FileText size={30} />, title: "年度成果報告" + planTag("report"), text: "一年的論文、消息、團隊整理成 Word", run: gated("report", () => setReportOpen(true)) },
     isCloud && !contributor && { id: "team", icon: <UserPlus size={30} />, title: "邀請學生、助理", text: "加入後由你核准發布", run: go(() => setTeamOpen(true)) },
     isCloud && { id: "lab", icon: <IdentificationCard size={30} />, title: "研究室檔案", text: "一句話介紹、語氣、用詞，AI 照這份寫", run: go(() => setLabOpen(true)), tone: "ai" },
@@ -839,6 +845,8 @@ export default function Project({ p, device, setDevice, setConfirm }) {
           }}
         />
       )}
+      {isCloud && <FormInbox p={p} open={formOpen} onClose={() => setFormOpen(false)} />}
+      {isCloud && <AskSettings p={p} open={askOpen} onClose={() => setAskOpen(false)} />}
       {isCloud && <SocialPost p={p} open={socialOpen} onClose={() => setSocialOpen(false)} />}
       {isCloud && <AnnualReport p={p} open={reportOpen} onClose={() => setReportOpen(false)} membersPage={membersPage} />}
       {isCloud && (

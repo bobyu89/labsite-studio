@@ -240,7 +240,19 @@ const mockFetch = async (url, init) => {
       }),
       { headers: { "Content-Type": "application/json" } },
     );
-  const text = JSON.stringify(assist ? mockAssist(body) : { themes: mockThemes });
+  const props = body.output_config?.format?.schema?.properties || {};
+  const said = String(Array.isArray(body.messages?.at(-1)?.content) ? "" : body.messages?.at(-1)?.content || "");
+  // 進階功能 (aiExtras.js): canned answers that show what was asked.
+  const extra = props.answer
+    ? { found: /聯絡|研究|contact|research/i.test(said.split("<visitor_question>")[1] || ""), answer: "（模擬回應）依網站內容，這個研究室的資料請看「聯絡我們」頁。" }
+    : props.headline
+      ? { headline: "（模擬）研究室最新消息", facebook: "（模擬 Facebook 貼文）我們有一則新消息和大家分享。\n\n#護理研究", linkedin: "（模擬 LinkedIn 貼文）本研究室有新消息。", linkedin_en: "(Mock LinkedIn post) News from our lab.", threads: "（模擬 Threads）研究室新消息。" }
+      : props.summary
+        ? { summary: "（模擬摘要）本研究室今年依網站所列發表論文並舉辦活動。", highlights: ["（模擬）重點一", "（模擬）重點二", "（模擬）重點三"] }
+        : props.items && !props.english
+          ? { items: [...said.matchAll(/^(\d+)\. 題目：(.*)$/gm)].map((m) => ({ n: Number(m[1]), news: { zh: `（模擬）本研究室論文《${m[2].slice(0, 30)}》已刊出。`, en: `(Mock) Our paper "${m[2].slice(0, 30)}" has been published.` } })) }
+          : null;
+  const text = JSON.stringify(extra || (assist ? mockAssist(body) : { themes: mockThemes }));
   if (body.stream) return mockStream(text, body.model);
   return new Response(
     JSON.stringify({
@@ -301,7 +313,7 @@ function listen(port, handler) {
 }
 
 listen(8787, (request) => app.fetch(request, env));
-listen(8788, (request) => serve(request, env));
+listen(8788, (request) => serve(request, env, undefined, flags.has("--ai-mock") ? mockFetch : fetch));
 console.log(
   env.DEV_AUTH === "on"
     ? `[labsite-cloud] signed in as ${env.DEV_USER_EMAIL}; data in ${state}`
