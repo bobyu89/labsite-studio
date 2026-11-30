@@ -28,6 +28,7 @@ import DeviceLogin from "../components/DeviceLogin";
 import SiteStats from "../components/SiteStats";
 import SiteWizard from "../components/SiteWizard";
 import { BuildInviteCard, BuildWelcome } from "../components/BuildInvite";
+import { PlanLine, PlanPanel } from "../components/PlanSettings";
 import AdminOverview from "../components/AdminOverview";
 import { PasswordLoginForm, PasswordDialog, PasswordButton } from "../components/PasswordLogin";
 import AiSettings from "../components/AiSettings";
@@ -177,6 +178,7 @@ function Members({ p, site }) {
 function SiteCard({ p, site, admin }) {
   const [manage, setManage] = useState(false);
   const [stats, setStats] = useState(false);
+  const [planOpen, setPlanOpen] = useState(false);
   const backup = site.backup || {};
   return (
     <section className="site-row">
@@ -204,6 +206,7 @@ function SiteCard({ p, site, admin }) {
               </>
             )}
           </p>
+          <PlanLine plan={site.plan} />
           {site.health && (
             <p className={"site-health" + (site.health.score >= 85 ? " good" : site.health.score >= 60 ? " ok" : "")}>
               體檢 {site.health.score} 分（{new Intl.DateTimeFormat("zh-TW", { month: "numeric", day: "numeric" }).format(site.health.at)}）
@@ -227,6 +230,11 @@ function SiteCard({ p, site, admin }) {
           )}
         </div>
         <div className="button-row">
+          {admin && site.plan && (
+            <Button size="3" variant="surface" color="gray" onClick={() => setPlanOpen(!planOpen)} aria-expanded={planOpen}>
+              <Sparkle size={18} /> 方案
+            </Button>
+          )}
           {admin && (
             <Button size="3" variant="surface" color="gray" onClick={() => setManage(!manage)} aria-expanded={manage}>
               <UsersThree size={18} /> 成員
@@ -252,6 +260,7 @@ function SiteCard({ p, site, admin }) {
           </Button>
         </div>
       </div>
+      {admin && planOpen && site.plan && <PlanPanel p={p} site={site} />}
       {stats && <SiteStats p={p} site={site} />}
       {admin && manage && <Members p={p} site={site} />}
     </section>
@@ -454,10 +463,21 @@ function CloudHome({ p, onSetPassword, setConfirm }) {
           </p>
         </div>
         {me.admin && <HomeTabs view={view} setView={setView} />}
-        {(me.admin || me.build) && <SiteWizard p={p} open={wizard} onClose={() => setWizard(false)} />}
+        {(me.admin || me.build || me.canCreate) && <SiteWizard p={p} open={wizard} onClose={() => setWizard(false)} />}
       </div>
       {me.build && (
         <BuildWelcome me={me} compact={me.sites.length > 0} onSetPassword={onSetPassword} onStart={() => setWizard(true)} />
+      )}
+      {me.canCreate && !me.build && (
+        <div className="message build-banner" role="status">
+          <Sparkle size={20} />
+          <span>
+            <strong>你的 Max 方案還可以再建立 {me.canCreate.left} 個網站</strong>，例如研究計畫或研討會的網站。用 AI 精靈回答幾個問題就好，AI 點數和主要網站共用。
+          </span>
+          <Button size="2" onClick={() => setWizard(true)}>
+            再建立一個網站
+          </Button>
+        </div>
       )}
       {me.via === "session" && !me.hasPassword && !me.build && (
         <div className="message password-nudge" role="status">

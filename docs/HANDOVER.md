@@ -98,6 +98,19 @@ Cloudflare 帳號、GitHub 帳號、Anthropic 帳號都是管理者（bobyu89）
 - 點數表在 `src/site/aiPoints.js`，價格頁 `public/pricing.html` 的方案也用同一套點數，改點數時兩邊一起改。
 - 受邀建站的精靈有 120 點（每次規劃 4 點、配色 2 點），不扣網站每天的點數。
 
+## 5.12 v4.36 方案與網域
+
+- 所有網站預設是「公測版」（功能全開、沒有每月點數上限），和以前一樣。要開始區分方案時，在「我的網站」按該網站的「方案」，選免費版／Pro／Max 並設定到期日（留白 = 不到期）。到期後自動變成免費版，網站不會下線。
+- 方案的限制表在 `src/site/plans.js`，價格頁 `public/pricing.html` 和使用手冊寫的是同一套；改數字時三處一起改。
+- 目前沒有線上付款：老師付款後由管理者手動開通。開通紀錄寫在該網站的事件（`plan`），「總覽」看得到。
+- **幫老師買網域（Pro 以上）**，全部在 Cloudflare 後台操作：
+  1. Workers & Pages › `labsite-sites` › **Domains** 分頁 › 購買新網域（Cloudflare Registrar，照成本價計費，刷管理者的信用卡）。Cloudflare 不賣的網域（例如部分 `.tw`）要到別家買，再把網域加進 Cloudflare 當成 zone。
+  2. 在同一個 Domains 分頁把網域加為 Custom Domain：`wanglab.com` 和 `www.wanglab.com` 各加一次。憑證會自動簽發。
+  3. 回平台「我的網站 › 方案」，在「這個網站自己的網域」填 `wanglab.com`，儲存。
+  4. 打開 `https://wanglab.com/` 確認是那個網站。原本的平台網址仍然可用。
+- 網域註冊在平台的 Cloudflare 帳號下。老師停用時，可以用 Cloudflare 的網域轉移把網域轉給老師。到期改回免費版後，網域對應不會自動拿掉（避免網址突然失效），要拿掉請把網域欄位清空。
+- 第一次設定真實網域後，請確認下一次程式部署（合併 PR）之後網域仍然接在 `labsite-sites` 上；`cloud/wrangler.sites.toml` 沒有列出這些網域。
+
 ## 6. 定期檢查（建議每月一次）
 
 - 「總覽」看各網站最後修改與發布時間，太久沒動的可以提醒老師；「我的網站」看各網站上次體檢的分數。

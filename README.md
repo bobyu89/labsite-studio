@@ -124,6 +124,8 @@ npm --prefix cloud run deploy
 | AI 點數（v4.35） | `src/site/aiPoints.js`：AI 用量改用點數，1 點約台幣 1 元的 AI 費用。AI 助手依模型 1／2／4／8 點（GPT、Gemini 依等級 1／2／4），活動快報與照片 1、配色與體檢 2、精靈規劃 4、從我的資料帶入 10、上網找老師 15。`events.points`（migration 0008）記每次的點數，舊紀錄依功能估算；每站每天上限 `ai_daily_points`（預設 80，舊的次數設定 ×4），受邀建站 120 點 |
 | 精靈草稿與建完帶入資料（v4.35） | `SiteWizard.jsx`：填過的內容存在瀏覽器（`labsite.wizard.draft.v1:<email>`），下次接著填，建好後清除；建好後 `sessionStorage` 的 `labsite.afterWizard` 讓編輯畫面直接打開「網站建好了！把你的資料帶進來」（`ProfileImport` 的 `welcome`） |
 | AI 助手邊寫邊顯示（v4.35） | `POST /api/sites/:id/assistant?stream=1` 回 JSON lines（`text` 片段、最後 `done` 或 `error`）；Claude 用 `stream: true`，GPT／Gemini 一次送完；`src/site/streamJson.js` 的 `partialString` 從還沒寫完的 JSON 取出回覆文字 |
+| 方案（v4.36） | `src/site/plans.js`：公測版（預設，等於原本的行為）、免費版、Pro、Max 的限制表——每月／每天 AI 點數、模型級距 `maxTier`（Claude、GPT、Gemini 都依級距 1 快速…4 最強）、成員數、網站數、進階功能（`FEATURES`）、頁尾標示、自己的網域。`cloud/src/plans.js`：D1 `settings` 的 `plan:<siteId>`（方案、到期日、網域、`parent`）與 `domain:<host>`；到期自動回免費版。伺服器在 `aiGate`（每月點數以方案內所有網站合計）、`usableModels`、`needFeature`、成員上限強制；Max 的老師可用精靈再建網站（`joinPlan`，點數記在主要網站）。管理者 `PUT /api/admin/sites/:id/plan`（`PlanSettings.jsx`） |
+| 頁尾標示與自己的網域（v4.36） | `cloud/src/sites.js`：免費版網站的 HTML 在送出時於 `</body>` 前加一行「Made with LabSite」（ETag 不同，改方案立即生效，不動網站檔案）；`hostRoute` 讓非平台網域依 `domain:<host>`（含 www）對應到網站，整個網域就是那個網站。網域由管理者在 Cloudflare 代買並接到 `labsite-sites`，步驟見 `docs/HANDOVER.md` |
 | 發布前檢查：無障礙與手機版（v4.25） | 缺 viewport（警示）、固定寬度超過 480px、缺 lang、h1 數量、標題層級跳過、沒有文字的連結、「點這裡」類連結、iframe 沒有 title |
 | 自動存草稿（v4.18，LabSite Cloud） | 停止輸入 20 秒後自動存成草稿，版本紀錄同一輪只留一筆；外觀的修改不自動保存。發布後可按「回到上一版」讓公開網站回到發布前的樣子 |
 | 並排預覽（v4.18） | 預覽可同時顯示電腦與手機尺寸（寬螢幕預設），兩邊都可以點選 |

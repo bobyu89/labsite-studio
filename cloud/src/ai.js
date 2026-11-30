@@ -18,7 +18,7 @@ const BLOCK_IDS = BLOCK_CATALOG.filter((b) => !b.image).map((b) => b.id);
 
 export const AI_MODEL = "claude-opus-5-5";
 export const AI_DAILY_LIMIT = DAILY_POINTS; // AI 點數 per site per day
-const AI_KINDS = "('ai_theme', 'ai_assist', 'ai_photo', 'ai_news', 'ai_health', 'ai_import', 'ai_search')";
+const AI_KINDS = "('ai_theme', 'ai_assist', 'ai_photo', 'ai_news', 'ai_health', 'ai_import', 'ai_search', 'ai_plan', 'ai_wizard_theme')";
 // Points of one event: what it recorded, or its feature's usual weight for rows from before points.
 const POINTS_SQL = `COALESCE(points, CASE kind ${Object.entries(LEGACY_POINTS).map(([k, n]) => `WHEN '${k}' THEN ${n}`).join(" ")} ELSE 1 END)`;
 
@@ -55,11 +55,15 @@ export async function aiConfig(env) {
   };
 }
 
-// What teachers may pick right now: models whose company has no key yet are left out.
-export function usableModels(config) {
+// What teachers may pick right now: models whose company has no key yet are
+// left out, and so are models stronger than the site's plan includes (maxTier).
+export function usableModels(config, maxTier = 4) {
   const cat = modelCatalog(config.models);
-  const ok = (k) => k === "auto" || cat[k]?.provider === "anthropic" || !!config.providerKeys?.[cat[k]?.provider];
-  return cleanModelChoice({ ...config.models, allowed: config.models.allowed.filter(ok) });
+  const ok = (k) => k === "auto" || ((cat[k]?.provider === "anthropic" || !!config.providerKeys?.[cat[k]?.provider]) && cat[k].tier <= maxTier);
+  let allowed = config.models.allowed.filter(ok);
+  // Nothing the admin allowed fits the plan: the plan's own Claude model.
+  if (!allowed.some((k) => k !== "auto")) allowed = [maxTier >= 3 ? DEFAULT_MODEL : maxTier === 2 ? "claude-sonnet-5-5" : "claude-haiku-5-5"];
+  return cleanModelChoice({ ...config.models, allowed });
 }
 
 export const aiEnabledFor = (config, siteId) => !!config.key && !config.off.has(siteId);
@@ -232,6 +236,21 @@ export async function aiThemes(env, description, fetchImpl, key = env.ANTHROPIC_
     .filter((t) => contrastIssues(t.vars).length === 0);
   if (!themes.length) throw new RepoError(502, "AI 沒有產生可用的外觀，請再試一次。");
   return themes;
+}
+
+// AI 點數 used this month (Taiwan time) by a plan's sites together.
+export async function aiMonthUsage(env, siteIds, now = Date.now()) {
+  if (!siteIds.length) return 0;
+  const marks = siteIds.map(() => "?").join(", ");
+  const row = await env.DB.prepare(`SELECT SUM(${POINTS_SQL}) AS n FROM events WHERE site_id IN (${marks}) AND kind IN ${AI_KINDS} AND created_at >= ?`)
+    .bind(...siteIds, monthStart(now))
+    .first();
+  return Number(row?.n || 0);
+}
+// The same for every site at once: Map(siteId → points this month).
+export async function aiMonthBySite(env, now = Date.now()) {
+  const { results } = await env.DB.prepare(`SELECT site_id, SUM(${POINTS_SQL}) AS n FROM events WHERE kind IN ${AI_KINDS} AND created_at >= ? GROUP BY site_id`).bind(monthStart(now)).all();
+  return new Map(results.map((r) => [r.site_id, Number(r.n || 0)]));
 }
 
 // AI 點數 used in the last 24 hours by one site (each request logged as an event).

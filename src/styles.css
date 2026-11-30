@@ -9432,3 +9432,88 @@ button.pi-source:hover:not(:disabled) {
     animation: none;
   }
 }
+
+/* 方案 */
+.site-plan {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  align-items: center;
+  margin: 4px 0 0;
+  font-size: 13px;
+}
+.plan-chip {
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--soft);
+  font-weight: 700;
+  font-size: 12px;
+}
+.plan-chip--pro {
+  background: #fff1e6;
+  border-color: #f3c7a6;
+  color: #9a3412;
+}
+.plan-chip--max {
+  background: #171717;
+  border-color: #171717;
+  color: #fff;
+}
+.plan-low {
+  color: #b45309;
+  font-weight: 500;
+}
+.plan-panel {
+  display: grid;
+  gap: 10px;
+  padding: 14px 16px;
+  border-top: 1px solid var(--line);
+}
+.plan-panel h4 {
+  margin: 0;
+  font-size: 15px;
+}
+.plan-options {
+  display: grid;
+  gap: 6px;
+}
+.plan-option {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  cursor: pointer;
+}
+.plan-option.on {
+  border-color: var(--accent);
+  background: #fff7ef;
+}
+.plan-option input {
+  margin-top: 5px;
+}
+.plan-option strong {
+  display: block;
+}
+.plan-option small {
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.plan-field {
+  max-width: 520px;
+}
+.plan-field small {
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.plan-features summary {
+  cursor: pointer;
+  font-size: 13px;
+  color: var(--accent);
+}
+.ai-locked {
+  margin: 0 0 8px;
+}

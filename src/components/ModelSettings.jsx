@@ -204,7 +204,7 @@ export default function ModelSettings({ p, view, show }) {
                       <label className="field">
                         <span>等級（「自動」用來挑模型）</span>
                         <select value={a?.tier || 2} onChange={(e) => setAdding((x) => ({ ...x, [provider]: { ...x[provider], tier: Number(e.target.value) } }))}>
-                          {[1, 2, 3].map((t) => (
+                          {[1, 2, 3, 4].map((t) => (
                             <option key={t} value={t}>
                               {TIER_NAMES[t]}
                             </option>

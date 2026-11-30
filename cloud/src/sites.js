@@ -3,6 +3,7 @@
 // counter (countView: one number per site, day and page, no cookies).
 //   <slug>.<SITE_DOMAIN>/path   when SITE_DOMAIN is set and matches the host
 //   <host>/<slug>/path          otherwise (e.g. on workers.dev)
+import { sitePlan, siteIdForHost } from "./plans.js";
 import { getSite, loadTree, getCommit, blobStream } from "./repo.js";
 import { contentType, isHtml } from "./mime.js";
 
@@ -12,6 +13,27 @@ const notFound = (text = "找不到這個頁面。") =>
       `<h1>404</h1><p>${text}</p></body>`,
     { status: 404, headers: { "Content-Type": "text/html; charset=utf-8" } },
   );
+
+// A site's own domain (方案: Pro 起): the whole host is that site.
+// Only looked up for hosts that are not the platform's own.
+const PLATFORM_HOST = /(\.workers\.dev|^localhost|^127\.0\.0\.1|^\[::1\])$/;
+export async function hostRoute(url, env) {
+  const host = url.hostname.toLowerCase();
+  const domain = String(env.SITE_DOMAIN || "").toLowerCase();
+  if (PLATFORM_HOST.test(host) || (domain && (host === domain || host.endsWith("." + domain)))) return null;
+  const id = await siteIdForHost(env, host);
+  const site = id ? await getSite(env, id) : null;
+  return site ? { slug: site.slug, path: url.pathname.slice(1), prefix: "/" } : null;
+}
+
+// 免費版: a line at the foot of every page, added as the page is served, so
+// it goes away the moment the site's plan changes.
+const badge = (env) => {
+  const to = String(env.STUDIO_URL || "").trim();
+  const name = to ? `<a href="${to.replace(/"/g, "&quot;")}" rel="noopener" style="color:inherit;font-weight:600">LabSite</a>` : "<strong>LabSite</strong>";
+  return `<div data-labsite-badge style="padding:10px 16px;text-align:center;font:13px/1.6 system-ui,-apple-system,'Noto Sans TC',sans-serif;color:#555;background:#f6f6f5;border-top:1px solid #e2e2e0">Made with ${name}</div>`;
+};
+const withBadge = (html, env) => (/<\/body>/i.test(html) ? html.replace(/<\/body>/i, (b) => badge(env) + b) : html + badge(env));
 
 export function route(url, env) {
   const host = url.hostname.toLowerCase();
@@ -69,7 +91,7 @@ export async function serve(request, env, ctx) {
   if (request.method !== "GET" && request.method !== "HEAD")
     return new Response("Method Not Allowed", { status: 405, headers: { Allow: "GET, HEAD" } });
   const url = new URL(request.url);
-  const r = route(url, env);
+  const r = (await hostRoute(url, env)) || route(url, env);
   if (!r) return notFound("這裡沒有網站。");
   if (r.redirect) return Response.redirect(url.origin + r.redirect, 301);
 
@@ -120,6 +142,15 @@ export async function serve(request, env, ctx) {
   if (status === 200 && request.method === "GET" && isHtml(path) && !draft) {
     const counting = countView(env, tree.siteId, path, request);
     if (counting) ctx?.waitUntil ? ctx.waitUntil(counting) : await counting;
+  }
+  // 免費版 pages carry the LabSite line (a different ETag, so a plan change shows at once).
+  if (isHtml(path) && !draft && (await sitePlan(env, tree.siteId)).badge) {
+    headers.ETag = `"${entry.hash}-b"`;
+    if (status === 200 && request.headers.get("If-None-Match") === headers.ETag) return new Response(null, { status: 304, headers });
+    if (request.method === "HEAD") return new Response(null, { status, headers });
+    const stream = await blobStream(env, entry.hash);
+    if (!stream) return new Response("內容遺失", { status: 500 });
+    return new Response(withBadge(await new Response(stream).text(), env), { status, headers });
   }
   if (status === 200 && request.headers.get("If-None-Match") === etag) return new Response(null, { status: 304, headers });
   const body = request.method === "HEAD" ? null : await blobStream(env, entry.hash);

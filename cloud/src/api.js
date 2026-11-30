@@ -37,10 +37,12 @@ import { enc as utf8enc, dec as utf8dec } from "./bytes.js";
 import { adminOverview } from "./overview.js";
 import { crawlSite } from "./webText.js";
 import { grantBuild, buildState, useBuildAi, finishBuild, cancelBuild, buildInvites } from "./build.js";
-import { aiProfileImport, aiFindTeacher, aiThemes, aiAssist, aiDescribePhoto, aiQuickNews, aiSitePlan, aiHealth, aiUsage, aiConfig, aiEnabledFor, aiAdminView, saveAiSettings, removeAiKey, testAiKey, usableModels } from "./ai.js";
+import { aiProfileImport, aiFindTeacher, aiThemes, aiAssist, aiDescribePhoto, aiQuickNews, aiSitePlan, aiHealth, aiUsage, aiConfig, aiEnabledFor, aiAdminView, saveAiSettings, removeAiKey, testAiKey, usableModels, aiMonthUsage, aiMonthBySite } from "./ai.js";
 import { saveProviderKey, listProviderModels, providerKeys } from "./providers.js";
 import { modelName } from "../../src/site/aiModels.js";
 import { FEATURE_POINTS, assistPoints } from "../../src/site/aiPoints.js";
+import { planRecords, resolvePlan, sitePlan, setPlan, joinPlan } from "./plans.js";
+import { FEATURES, PLANS, hasFeature, planWith } from "../../src/site/plans.js";
 import {
   RepoError,
   isAdmin,
@@ -72,6 +74,26 @@ import {
 
 export const publicUrl = (env, slug) =>
   env.SITE_URL_TEMPLATE ? env.SITE_URL_TEMPLATE.replace("{slug}", slug) : null;
+
+// A site's plan for the editor: limits, what is used this month, its own address.
+export const planView = (plan, monthUsed = 0) => ({
+  id: plan.id,
+  name: plan.name,
+  until: plan.until,
+  expired: plan.expired,
+  was: plan.was ? PLANS[plan.was].name : null,
+  monthly: plan.monthlyPoints == null ? null : { used: monthUsed, limit: plan.monthlyPoints },
+  members: plan.members,
+  sites: plan.sites,
+  sitesUsed: plan.group.length,
+  maxTier: plan.maxTier,
+  features: plan.features,
+  badge: plan.badge,
+  domain: plan.domain,
+  host: plan.host,
+  child: plan.child,
+});
+const withPlan = (view, plan, monthUsed) => ({ ...view, ...(plan.host ? { url: `https://${plan.host}/` } : {}), plan: planView(plan, monthUsed) });
 
 export const siteView = (env, s) => ({
   id: s.id,
@@ -210,11 +232,52 @@ export function createApp({ fetchImpl = (...a) => fetch(...a) } = {}) {
   app.use("/api/sites/:id", siteAccess);
   app.use("/api/sites/:id/*", siteAccess);
 
+  /* --------------------------------------------------------- 方案 */
+  // The plan of the site this request is about (read once per request).
+  const planFor = async (c) => {
+    if (!c.get("plan")) c.set("plan", await sitePlan(c.env, c.get("site").id));
+    return c.get("plan");
+  };
+  const needFeature = (feature) => async (c, next) => {
+    const plan = await planFor(c);
+    if (!hasFeature(plan, feature))
+      throw new RepoError(403, `「${FEATURES[feature]}」是 ${planWith(feature)} 方案的功能，這個網站目前是${plan.name}。`, { upgrade: feature });
+    await next();
+  };
+  // → { root, left } when this teacher has a Max site with room for another site.
+  const slotFor = (sites, records) => {
+    for (const s of sites) {
+      if (s.role === "contributor") continue;
+      const plan = resolvePlan(records, s.id);
+      if (plan.sites > 1 && plan.group.length < plan.sites) return { root: plan.root, left: plan.sites - plan.group.length };
+    }
+    return null;
+  };
+  const slotOf = async (c) => {
+    const user = c.get("user");
+    if (user.admin) return null;
+    return slotFor(await sitesFor(c.env, user.email), await planRecords(c.env));
+  };
+
+  // The admin sets a site's plan, its end date and its own domain.
+  app.put("/api/admin/sites/:id/plan", requireAdmin, async (c) => {
+    const site = await getSite(c.env, c.req.param("id"));
+    if (!site) return c.json({ error: "找不到這個網站。" }, 404);
+    const body = await c.req.json().catch(() => ({}));
+    const plan = await setPlan(c.env, site.id, { plan: body.plan, until: body.until, domain: body.domain }, c.get("user").email);
+    await logEvent(c.env, site.id, "plan", null, c.get("user").email, `${plan.name}${plan.until ? "，到 " + new Date(plan.until + 8 * 3600 * 1000).toISOString().slice(0, 10) : ""}${plan.host ? "，網域 " + plan.host : ""}`);
+    return c.json({ plan: planView(plan, await aiMonthUsage(c.env, plan.group)) });
+  });
+
   /* ------------------------------------------------------------ me */
   app.get("/api/me", async (c) => {
     const user = c.get("user");
     const sites = await sitesFor(c.env, user.email);
     const ai = await aiConfig(c.env);
+    const records = await planRecords(c.env);
+    const plans = new Map(sites.map((s) => [s.id, resolvePlan(records, s.id)]));
+    const month = sites.length ? await aiMonthBySite(c.env) : new Map();
+    const monthOf = (plan) => plan.group.reduce((n, id) => n + (month.get(id) || 0), 0);
     return c.json({
       email: user.email,
       admin: user.admin,
@@ -225,11 +288,15 @@ export function createApp({ fetchImpl = (...a) => fetch(...a) } = {}) {
       ai: !!ai.key,
       aiModels: usableModels(ai),
       aiOff: sites.filter((s) => ai.off.has(s.id)).map((s) => s.id),
+      // A teacher of a Max site with room left may build another site with the wizard.
+      canCreate: user.admin ? null : slotFor(sites, records),
       sites: await (async () => {
         const keys = sites.flatMap((s) => ["review:" + s.id, "schedule:" + s.id, "health:" + s.id]);
         const extra = keys.length ? await getSettings(c.env, keys) : {};
         return sites.map((s) => ({
-          ...siteView(c.env, s),
+          ...withPlan(siteView(c.env, s), plans.get(s.id), monthOf(plans.get(s.id))),
+          // The models this site's plan includes (AI 助手).
+          aiModels: usableModels(ai, plans.get(s.id).maxTier),
           role: ROLES.includes(s.role) ? s.role : "editor",
           review: JSON.parse(extra["review:" + s.id] || "null"),
           schedule: JSON.parse(extra["schedule:" + s.id] || "null"),
@@ -380,15 +447,26 @@ export function createApp({ fetchImpl = (...a) => fetch(...a) } = {}) {
     return config.key;
   };
   // Admins, and teachers invited to build their own site (a few AI requests each).
-  const wizardAccess = (points) => async (c, next) => {
+  // Admins; teachers invited to build a site (their invitation's points); and
+  // teachers of a Max site with room for another (that site's points).
+  const wizardAccess = (kind) => async (c, next) => {
     const user = c.get("user");
-    if (!user.admin) {
-      if (!(await buildState(c.env, user.email))) return c.json({ error: "只有管理者，或收到「建立網站」邀請的老師可以使用精靈。" }, 403);
+    const points = FEATURE_POINTS[kind];
+    if (user.admin) return next();
+    if (await buildState(c.env, user.email)) {
       // The key is checked first, so a missing key does not use up points.
       await wizardKey(c);
       await useBuildAi(c.env, user.email, points);
+      return next();
     }
+    const slot = await slotOf(c);
+    if (!slot) return c.json({ error: "只有管理者，或收到「建立網站」邀請的老師可以使用精靈。" }, 403);
+    const config = await aiConfig(c.env);
+    if (!config.key) throw new RepoError(503, "AI 功能尚未設定（管理者需要在「平台設定」放入 API 金鑰）。");
+    const root = await getSite(c.env, slot.root);
+    await pointsLeft(c.env, root, config, await sitePlan(c.env, root.id));
     await next();
+    if (c.res.status === 200) await logEvent(c.env, root.id, kind, null, user.email, "建立另一個網站", undefined, points);
   };
   const plan = async (c) => {
     const body = await c.req.json().catch(() => ({}));
@@ -398,19 +476,21 @@ export function createApp({ fetchImpl = (...a) => fetch(...a) } = {}) {
     const body = await c.req.json().catch(() => ({}));
     return c.json({ themes: await aiThemes(c.env, body.description, fetchImpl, await wizardKey(c)) });
   };
-  app.post("/api/wizard/plan", wizardAccess(FEATURE_POINTS.ai_plan), plan);
-  app.post("/api/wizard/themes", wizardAccess(FEATURE_POINTS.ai_wizard_theme), themes);
-  app.post("/api/admin/wizard/plan", wizardAccess(FEATURE_POINTS.ai_plan), plan);
-  app.post("/api/admin/wizard/themes", wizardAccess(FEATURE_POINTS.ai_wizard_theme), themes);
+  app.post("/api/wizard/plan", wizardAccess("ai_plan"), plan);
+  app.post("/api/wizard/themes", wizardAccess("ai_wizard_theme"), themes);
+  app.post("/api/admin/wizard/plan", wizardAccess("ai_plan"), plan);
+  app.post("/api/admin/wizard/themes", wizardAccess("ai_wizard_theme"), themes);
 
   /* --------------------------------------------------------- sites */
   app.post("/api/sites", async (c) => {
     const body = await c.req.json().catch(() => ({}));
     const user = c.get("user");
-    // An invited teacher may build one site, from the wizard only; it becomes theirs.
+    // An invited teacher may build one site, and a teacher of a Max site its
+    // further sites — from the wizard only; the new site becomes theirs.
     const builder = !user.admin && (await buildState(c.env, user.email));
-    if (!user.admin && !(builder && body.template === "basic" && body.wizard))
-      return c.json({ error: builder ? "請用「建立網站精靈」建立網站。" : "只有管理者可以做這件事。" }, 403);
+    const slot = !user.admin && !builder ? await slotOf(c) : null;
+    if (!user.admin && !((builder || slot) && body.template === "basic" && body.wizard))
+      return c.json({ error: builder || slot ? "請用「建立網站精靈」建立網站。" : "只有管理者可以做這件事。" }, 403);
     if (body.template) {
       let files = personalize(applySkin(await templateFiles(c.env, c.req.url, body.template), body.skin), { name: body.name });
       // 建立網站精靈: the AI drafts, chosen pages, 研究室資料 and colours (wizard.js).
@@ -431,6 +511,10 @@ export function createApp({ fetchImpl = (...a) => fetch(...a) } = {}) {
       if (builder) {
         await addMember(c.env, site.id, user.email, user.email);
         await finishBuild(c.env, user.email, site.id);
+      }
+      if (slot) {
+        await addMember(c.env, site.id, user.email, user.email);
+        await joinPlan(c.env, site.id, slot.root, user.email);
       }
       return c.json({ site: { ...siteView(c.env, site), role: "editor" }, files: files.length }, 201);
     }
@@ -595,10 +679,22 @@ export function createApp({ fetchImpl = (...a) => fetch(...a) } = {}) {
     const config = await aiConfig(c.env);
     if (!config.key) throw new RepoError(503, "AI 功能尚未設定（管理者需要在「AI 助手設定」放入 API 金鑰）。");
     if (!aiEnabledFor(config, site.id)) throw new RepoError(403, "管理者沒有為這個網站開啟 AI 功能。");
-    const used = await aiUsage(c.env, site.id);
-    if (used >= config.dailyLimit)
-      throw new RepoError(429, `這個網站今天的 AI 點數用完了（已用 ${used} 點，每天 ${config.dailyLimit} 點），明天自動恢復。其他功能照常使用。`);
-    return { site, config, remaining: config.dailyLimit - used };
+    return { site, config, ...(await pointsLeft(c.env, site, config, await planFor(c))) };
+  };
+  // Points this site may still use: the day's (per site) and the month's (per plan).
+  const pointsLeft = async (env, site, config, plan) => {
+    const daily = plan.dailyPoints ?? config.dailyLimit;
+    const used = await aiUsage(env, site.id);
+    if (used >= daily)
+      throw new RepoError(429, `這個網站今天的 AI 點數用完了（已用 ${used} 點，每天 ${daily} 點），明天自動恢復。其他功能照常使用。`);
+    let remaining = daily - used;
+    if (plan.monthlyPoints != null) {
+      const month = await aiMonthUsage(env, plan.group);
+      if (month >= plan.monthlyPoints)
+        throw new RepoError(429, `這個月的 AI 點數用完了（${plan.name}每月 ${plan.monthlyPoints} 點，已用 ${month} 點），下個月 1 日恢復。其他功能照常使用；需要更多點數可以升級方案。`, { upgrade: "points" });
+      remaining = Math.min(remaining, plan.monthlyPoints - month);
+    }
+    return { plan, remaining };
   };
 
   // One sentence in, three contrast-checked themes out.
@@ -612,9 +708,11 @@ export function createApp({ fetchImpl = (...a) => fetch(...a) } = {}) {
 
   // The editing assistant: proposals only; the editor applies what the teacher accepts.
   app.post("/api/sites/:id/assistant", async (c) => {
-    const { site, config, remaining } = await aiGate(c);
+    const { site, config, remaining, plan } = await aiGate(c);
     const body = await c.req.json().catch(() => ({}));
-    const models = usableModels(config);
+    if (body.command && !hasFeature(plan, "commands"))
+      throw new RepoError(403, `「${FEATURES.commands}」是 ${planWith("commands")} 方案的功能，這個網站目前是${plan.name}。直接用文字告訴助手想怎麼改，一樣可以。`, { upgrade: "commands" });
+    const models = usableModels(config, plan.maxTier);
     const lab = await labText(c.env, site);
     const email = c.get("user").email;
     const run = async (onText) => {
@@ -670,7 +768,7 @@ export function createApp({ fetchImpl = (...a) => fetch(...a) } = {}) {
   });
 
   // 排程發布 (schedule.js): teachers only, like 發布.
-  app.put("/api/sites/:id/schedule", async (c) => {
+  app.put("/api/sites/:id/schedule", needFeature("schedule"), async (c) => {
     if (c.get("role") !== "editor") throw new RepoError(403, "這個網站要由老師核准後發布。");
     const body = await c.req.json().catch(() => ({}));
     return c.json({ schedule: await setSchedule(c.env, c.get("site"), body.at, c.get("user").email) });
@@ -691,7 +789,7 @@ export function createApp({ fetchImpl = (...a) => fetch(...a) } = {}) {
       .all();
     return c.json({ comments: results.map(commentView) });
   });
-  app.post("/api/sites/:id/comments", async (c) => {
+  app.post("/api/sites/:id/comments", needFeature("comments"), async (c) => {
     const site = c.get("site");
     const body = await c.req.json().catch(() => ({}));
     const text = String(body.body || "").trim().slice(0, 1000);
@@ -736,7 +834,7 @@ export function createApp({ fetchImpl = (...a) => fetch(...a) } = {}) {
     const { results } = await c.env.DB.prepare("SELECT * FROM preview_links WHERE site_id = ? AND revoked_at IS NULL ORDER BY created_at DESC LIMIT 20").bind(site.id).all();
     return c.json({ links: results.map((l) => linkView(c.env, site, l)) });
   });
-  app.post("/api/sites/:id/preview-links", async (c) => {
+  app.post("/api/sites/:id/preview-links", needFeature("preview"), async (c) => {
     const site = c.get("site");
     if (!site.draft_commit) throw new RepoError(400, "這個網站還沒有任何版本。");
     const body = await c.req.json().catch(() => ({}));
@@ -760,7 +858,8 @@ export function createApp({ fetchImpl = (...a) => fetch(...a) } = {}) {
   // 網站造訪統計: daily views and the most visited pages (sites.js countView).
   app.get("/api/sites/:id/stats", async (c) => {
     const site = c.get("site");
-    const days = Math.min(Math.max(Number(c.req.query("days")) || 30, 7), 365);
+    // 免費版 sees the last 7 days; plans with 30 天造訪統計 see what they ask for.
+    const days = hasFeature(await planFor(c), "stats30") ? Math.min(Math.max(Number(c.req.query("days")) || 30, 7), 365) : 7;
     const day = (ms) => new Date(ms + 8 * 3600 * 1000).toISOString().slice(0, 10);
     const now = Date.now();
     const from = day(now - (days - 1) * 86400000);
@@ -864,7 +963,7 @@ export function createApp({ fetchImpl = (...a) => fetch(...a) } = {}) {
 
   // AI 上網找老師: name and school → candidate pages (web search). The teacher
   // ticks theirs, which are then read by import-profile.
-  app.post("/api/sites/:id/find-teacher", async (c) => {
+  app.post("/api/sites/:id/find-teacher", needFeature("find"), async (c) => {
     const { site, config, remaining } = await aiGate(c);
     const body = await c.req.json().catch(() => ({}));
     const result = await aiFindTeacher(c.env, body, fetchImpl, config.key);
@@ -909,7 +1008,6 @@ export function createApp({ fetchImpl = (...a) => fetch(...a) } = {}) {
   // as contributors (they ask the teacher to publish), and makes their
   // one-time sign-in links. A link is only made for someone whose only
   // membership is this site, so no teacher can sign in as a colleague.
-  const TEAM_MAX = 40;
   const LINKS_PER_DAY = 30;
   const teacherOnly = async (c, next) => {
     if (c.get("role") !== "editor") throw new RepoError(403, "只有老師可以邀請學生和助理。");
@@ -919,7 +1017,7 @@ export function createApp({ fetchImpl = (...a) => fetch(...a) } = {}) {
     const members = await membersOf(env, siteId);
     return members.map((m) => ({ email: m.email, role: m.role === "contributor" ? "contributor" : "editor", addedAt: m.added_at }));
   };
-  app.get("/api/sites/:id/team", teacherOnly, async (c) => c.json({ members: await teamView(c.env, c.get("site").id), max: TEAM_MAX }));
+  app.get("/api/sites/:id/team", teacherOnly, async (c) => c.json({ members: await teamView(c.env, c.get("site").id), max: (await planFor(c)).members }));
   app.post("/api/sites/:id/team", teacherOnly, async (c) => {
     const site = c.get("site");
     const body = await c.req.json().catch(() => ({}));
@@ -930,7 +1028,9 @@ export function createApp({ fetchImpl = (...a) => fetch(...a) } = {}) {
     const already = members.find((m) => m.email === email);
     if (already && already.role !== "contributor") throw new RepoError(400, "這位已經是這個網站的老師。");
     if (!already) {
-      if (members.length >= TEAM_MAX) throw new RepoError(400, `一個網站最多 ${TEAM_MAX} 位成員，請先移除畢業的學生。`);
+      const plan = await planFor(c);
+      if (members.length >= plan.members)
+        throw new RepoError(400, `${plan.name}的網站最多 ${plan.members} 位成員。請先移除畢業的學生${plan.id === "free" || plan.id === "pro" ? "，或升級方案" : ""}。`, { upgrade: "members" });
       await addMember(c.env, site.id, email, c.get("user").email);
       await setMemberRole(c.env, site.id, email, "contributor", c.get("user").email);
     }

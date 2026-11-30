@@ -18,7 +18,7 @@ export const FEATURE_POINTS = {
 
 // AI 助手: by model. Claude by its own weight; GPT / Gemini by the tier the admin set.
 const CLAUDE_POINTS = { "claude-fable-5-2": 8, "claude-opus-5-5": 4, "claude-sonnet-5-5": 2, "claude-haiku-5-5": 1 };
-const TIER_POINTS = { 1: 1, 2: 2, 3: 4 };
+const TIER_POINTS = { 1: 1, 2: 2, 3: 4, 4: 8 };
 export function assistPoints(modelKey, choice) {
   if (CLAUDE_POINTS[modelKey]) return CLAUDE_POINTS[modelKey];
   const m = modelCatalog(choice)[modelKey];
@@ -37,7 +37,7 @@ export const POINT_TABLE = [
   ["AI 助手：Claude Sonnet 5.5", 2],
   ["AI 助手：Claude Opus 5.5", 4],
   ["AI 助手：Claude Fable 5.2", 8],
-  ["AI 助手：GPT、Gemini（快速／一般／強）", "1／2／4"],
+  ["AI 助手：GPT、Gemini（快速／一般／強／最強）", "1／2／4／8"],
   ["活動快報、照片說明", 1],
   ["AI 配色、網站體檢", 2],
   ["建立網站精靈（每次規劃）", 4],

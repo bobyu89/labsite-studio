@@ -90,6 +90,7 @@ export function cloudApi(fetchImpl = (...a) => fetch(...a)) {
     importSite: (body) => call("POST", "/sites", body),
     wizardPlan: (answers) => call("POST", "/wizard/plan", answers),
     wizardThemes: (description) => call("POST", "/wizard/themes", { description }),
+    setSitePlan: (id, body) => call("PUT", "/admin/sites/" + encodeURIComponent(id) + "/plan", body),
     createBuildInvite: (email) => call("POST", "/admin/build-invites", { email }),
     buildInvites: () => call("GET", "/admin/build-invites"),
     cancelBuildInvite: (email) => call("DELETE", "/admin/build-invites/" + encodeURIComponent(email)),

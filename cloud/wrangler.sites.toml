@@ -23,3 +23,8 @@ migrations_dir = "migrations"
 # With a custom domain, set e.g. "labs.example.tw" and route *.labs.example.tw
 # here; sites are then served at <slug>.labs.example.tw. Empty = /<slug>/ paths.
 SITE_DOMAIN = ""
+# Where "Made with LabSite" (the line on 免費版 sites) links to. Empty = no link.
+STUDIO_URL = "https://labsite-studio-cloud.shiftguard-navicare.workers.dev"
+# A site's own domain (Pro 起) is not configured here: the admin attaches the
+# domain to this Worker in the Cloudflare dashboard (Workers & Pages ›
+# labsite-sites › Domains), then enters it in 我的網站 › 方案. See docs/HANDOVER.md.
