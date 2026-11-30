@@ -1,3 +1,41 @@
+# v4.34 AI 助手換模型提供商、模型用名稱、自動
+
+日期：2026-11-30。管理者要求：可以換模型提供商（之後用 GPT、Gemini），加入 Claude Fable 5.2，不要寫「標準」而是寫模型名稱，另外有「自動」。
+
+內容
+- `src/site/aiModels.js`：Claude 模型用名稱（Fable 5.2、Opus 5.5、Sonnet 5.5、Haiku 5.5），各有等級與每次估計費用。管理者加入的 GPT／Gemini 模型存在 `custom`（公司、模型代碼、顯示名稱、等級）。
+  - 自動：`needOf` 依指令和要求判斷需要的等級（錯字、格式、潤飾、排字、精簡 → 快；翻譯、改寫、寫一段、長要求、加點溫度、更沉穩、更醒目 → 強；其他 → 一般）。`autoPick` 從開放的模型挑夠用、最便宜的一個，同級先選 Claude。
+  - 舊設定（opus／sonnet／haiku）與瀏覽器記住的選擇都會自動對應。
+  - Fable 5.2 預設不開放，不帶伺服器端 fallback。
+- `cloud/src/providers.js`：
+  - OpenAI 用 Chat Completions（`response_format: json_object`）；Gemini 用 `generateContent`（`responseMimeType: application/json`）。JSON Schema 寫進系統提示，回覆用和 Claude 相同的清理規則；包在程式碼框裡的 JSON 也能讀。
+  - 錯誤訊息：金鑰無效、額度用完、找不到模型、被擋下、沒寫完。
+  - 金鑰只寫不讀，儲存前先列出模型確認；只列聊天模型，不列 embedding、語音、圖片模型。
+- API：`PUT/DELETE /api/admin/ai/providers/:p`、`GET /api/admin/ai/providers/:p/models`；`/api/me` 只給老師目前能用的模型（沒有金鑰的公司不列）；助手回傳 `modelName`，紀錄寫成「〔Claude Opus 5.5〕…」。
+- 介面：
+  - AI 助手的模型改成下拉選單，選單下方寫用途和每次費用；回答標籤寫「自動：Claude Haiku 5.5」或模型名稱。
+  - 平台設定新增「其他 AI 公司（GPT、Gemini）」：放金鑰、讀取模型清單、取名稱和等級後加入；模型可以移除。
+- 價格頁改用模型名稱：Fable 5.2 算 4 次、Opus 算 2 次、Sonnet／Haiku 算 1 次，只有 MAX 可以用 Fable。
+
+驗證
+- `npm test` 285 pass：`tests/cloud.test.js` 的「AI 助手的模型」改寫，涵蓋：
+  - Claude 模型：預設三個、Haiku 與 Fable 不帶 fallback、舊名稱仍可用。
+  - OpenAI 金鑰：被拒的不會儲存，只回傳後四碼，只列聊天模型。
+  - GPT 請求：格式為 `json_object`，有系統提示，含設計規範與 JSON Schema，包在程式碼框裡的 JSON 讀得出來。
+  - Gemini 請求：用 `x-goog-api-key` 和 `application/json`。
+  - 自動：錯字 → Haiku，翻譯 → Opus（同級先 Claude），一般 → 中間等級最便宜的，潤飾指令 → Haiku。
+  - 移除 Google 金鑰後 Gemini 不再提供。
+- 本機 `--ai-mock`（模擬 OpenAI、Gemini）加 Playwright：
+  - 平台設定放入兩家金鑰，加入 GPT Mock Mini（一般）、Gemini Mock Pro（強），開放 Fable 5.2 和自動，預設設為自動。
+  - 宋老師網站的 AI 助手選單列出「自動｜Claude Fable 5.2｜Claude Opus 5.5｜Claude Sonnet 5.5｜Claude Haiku 5.5｜GPT Mock Mini｜Gemini Mock Pro」，預設停在自動。
+  - 「檢查錯字」→「自動：Claude Haiku 5.5」；「把這段翻成英文」→「自動：Claude Opus 5.5」；選 GPT、Gemini 各送一次，標籤正確。
+  - 試完恢復預設；沒有頁面錯誤。
+
+尚未驗證／已知
+- 真實的 OpenAI、Gemini 金鑰與模型都還沒接過；模型清單和回覆格式是照兩家公開 API 寫的，用模擬資料測試。
+- GPT、Gemini 的每次費用不顯示（寫「依 OpenAI 計價」），要到各家後台看。
+- 只有 AI 助手可以換模型；其他 AI 功能仍用 Claude。
+
 # v4.33 邀請老師自己建立網站
 
 日期：2026-11-30。管理者要求：把連結推給教授後，教授先註冊，接著直接用精靈建立自己的網站。

@@ -12,7 +12,7 @@ import { previewCitation } from "../site/quickAdd.js";
 import { readNews } from "../site/news.js";
 import { blanksIn } from "../site/promptBank.js";
 import { COMMANDS } from "../site/design.js";
-import { ASSIST_MODELS, cleanModelChoice, pickModel, perCallTwd } from "../site/aiModels.js";
+import { modelCatalog, cleanModelChoice, selectedModel, perCallTwd, modelName, AUTO } from "../site/aiModels.js";
 import { buildContext, resolveChanges, applyTextChange, applyPublication, applyAddItem, fillBlock, newsItem, turnSummary } from "../site/assistant.js";
 
 const same = (a, b) => String(a).replace(/\s+/g, " ").trim() === String(b).replace(/\s+/g, " ").trim();
@@ -230,7 +230,8 @@ export default function Assistant({ p, selected, sectionCount = 0, open, onOpen,
       return "";
     }
   });
-  const model = pickModel(modelPick, choice);
+  const model = selectedModel(modelPick, choice);
+  const catalog = modelCatalog(choice);
   const chooseModel = (k) => {
     setModelPick(k);
     try {
@@ -277,7 +278,7 @@ export default function Assistant({ p, selected, sectionCount = 0, open, onOpen,
       const r = await p.ai.ask({ message: ask, history, context, model, ...(cmd ? { command: cmd.id } : {}) });
       const cards = resolveChanges(r.changes, index, { siteText, labelOf: p.labelOf, theme: p.theme }).map((c) => ({ ...c, id: nextId.current++, state: null }));
       setRemaining(r.remaining ?? null);
-      setTurns((t) => [...t, { id: nextId.current++, role: "assistant", text: r.reply, cards, model: r.model }]);
+      setTurns((t) => [...t, { id: nextId.current++, role: "assistant", text: r.reply, cards, model: r.model, modelName: r.modelName, auto: model === AUTO }]);
     } catch (e) {
       setTurns((t) => [...t, { id: nextId.current++, role: "assistant", text: e.message, error: true, cards: [] }]);
     } finally {
@@ -419,7 +420,9 @@ export default function Assistant({ p, selected, sectionCount = 0, open, onOpen,
           ) : (
             <div key={turn.id} className="ai-answer">
               {turn.text && <p className={turn.error ? "ai-error" : ""}>{turn.text}</p>}
-              {turn.model && choice.allowed.length > 1 && <span className="ai-model-tag">{ASSIST_MODELS[turn.model]?.name}</span>}
+              {turn.model && choice.allowed.length > 1 && (
+                <span className="ai-model-tag">{(turn.auto ? "自動：" : "") + (turn.modelName || modelName(turn.model, choice))}</span>
+              )}
               {turn.cards.map((card) => (
                 <Card
                   key={card.id}
@@ -468,23 +471,22 @@ export default function Assistant({ p, selected, sectionCount = 0, open, onOpen,
           <p className="small-note">按一個指令，助手就照設計規範看這一頁；輸入框裡寫的字會一起送出當補充。</p>
         </details>
         {choice.allowed.length > 1 && (
-          <div className="ai-model" role="radiogroup" aria-label="AI 助手用哪個模型">
-            <span>模型</span>
-            {choice.allowed.map((k) => (
-              <button
-                type="button"
-                key={k}
-                role="radio"
-                aria-checked={model === k}
-                className={model === k ? "on" : ""}
-                disabled={busy}
-                title={`${ASSIST_MODELS[k].model}：${ASSIST_MODELS[k].note}`}
-                onClick={() => chooseModel(k)}
-              >
-                {ASSIST_MODELS[k].name}
-                <small>{perCallTwd(k)}</small>
-              </button>
-            ))}
+          <div className="ai-model">
+            <label>
+              <span>模型</span>
+              <select value={model} disabled={busy} onChange={(e) => chooseModel(e.target.value)} aria-describedby="ai-model-note">
+                {choice.allowed.map((k) => (
+                  <option key={k} value={k}>
+                    {modelName(k, choice)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <small id="ai-model-note">
+              {model === AUTO
+                ? "依你的要求自動選：錯字、格式用快的模型，翻譯、改寫用強的模型。"
+                : `${catalog[model]?.note || ""}・每次${perCallTwd(model, choice)}`}
+            </small>
           </div>
         )}
         <div className="ai-prompts">

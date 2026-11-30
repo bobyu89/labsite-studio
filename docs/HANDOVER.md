@@ -85,6 +85,13 @@ Cloudflare 帳號、GitHub 帳號、Anthropic 帳號都是管理者（bobyu89）
 - 邀請存在 D1 `settings` 的 `build:<email>`（建立者、到期日、已用 AI 次數、建好的網站 id）。每條邀請一個網站、精靈 30 次 AI、30 天。精靈的 AI 次數不算進各網站每天 20 次的上限。
 - 傳錯人或不需要了，在同一個地方按垃圾桶取消；已經打開的登入連結不會因此失效，但老師就不能再用精靈建網站。
 
+## 5.10 v4.34
+
+- AI 助手的模型改用名稱顯示，多了 Claude Fable 5.2（預設不開放，每次約 NT$8）和「自動」。
+- 「平台設定 › 其他 AI 公司」可以放 OpenAI、Google 的金鑰，再把 GPT、Gemini 模型加進 AI 助手。金鑰也可以改放在 Cloudflare 的 `OPENAI_API_KEY`／`GEMINI_API_KEY`。
+- 這兩家的費用要到各自的後台看（OpenAI Platform、Google AI Studio 或 Cloud Console）；Google 請用有綁帳單的付費金鑰。
+- 其他 AI 功能（讀履歷、上網找老師、精靈、體檢、配色）仍然只用 Claude，因為用到 Claude 的網路搜尋和 PDF 工具。
+
 ## 6. 定期檢查（建議每月一次）
 
 - 「總覽」看各網站最後修改與發布時間，太久沒動的可以提醒老師；「我的網站」看各網站上次體檢的分數。

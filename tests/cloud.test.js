@@ -1870,7 +1870,7 @@ test("設計規範 commands: the standard and the lab profile reach the AI; each
   assert.equal((await ask({ command: "overdrive" })).status, 400);
   assert.equal((await ask({ command: "audit" })).status, 400);
   const logged = await env.DB.prepare("SELECT detail FROM events WHERE kind = 'ai_assist' ORDER BY id DESC LIMIT 1").first();
-  assert.match(logged.detail, /^〔opus〕\[polish\]/);
+  assert.match(logged.detail, /^〔Claude Opus 5\.5〕\[polish\]/);
 });
 
 /* ============ v4.29 老師邀請學生、每月體檢 */
@@ -2031,14 +2031,34 @@ test("AI 上網找老師: web search and fetch tools, pause_turn continued, resu
 });
 
 /* ============ v4.32 AI 助手選模型 */
-test("AI 助手的模型: the admin allows models and a default; the teacher's pick is honoured only if allowed", async () => {
+test("AI 助手的模型: Claude models by name, GPT and Gemini once their keys are set, and 自動", async () => {
   const sent = [];
+  const reply = JSON.stringify({ reply: "好", changes: [] });
   const fetchImpl = scriptedFetch([
     [
       "api.anthropic.com/v1/messages",
       (u, init) => {
-        sent.push(JSON.parse(init.body));
-        return { json: { id: "m", type: "message", role: "assistant", model: "x", content: [{ type: "text", text: JSON.stringify({ reply: "好", changes: [] }) }], stop_reason: "end_turn", stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 } } };
+        sent.push({ to: "anthropic", ...JSON.parse(init.body) });
+        return { json: { id: "m", type: "message", role: "assistant", model: "x", content: [{ type: "text", text: reply }], stop_reason: "end_turn", stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 } } };
+      },
+    ],
+    [
+      "api.openai.com/v1/models",
+      (u, init) => (init?.headers?.Authorization === "Bearer sk-openai-good-key-1234567890" ? { json: { data: [{ id: "gpt-test-large" }, { id: "gpt-test-mini" }, { id: "text-embedding-test" }, { id: "gpt-test-audio" }] } } : { status: 401, json: { error: { message: "bad key" } } }),
+    ],
+    [
+      "api.openai.com/v1/chat/completions",
+      (u, init) => {
+        sent.push({ to: "openai", ...JSON.parse(init.body) });
+        return { json: { choices: [{ message: { content: "```json\n" + reply + "\n```" }, finish_reason: "stop" }] } };
+      },
+    ],
+    ["generativelanguage.googleapis.com/v1beta/models?", { json: { models: [{ name: "models/gemini-test-pro", displayName: "Gemini Test Pro", supportedGenerationMethods: ["generateContent"] }, { name: "models/embedding-test", supportedGenerationMethods: ["embedContent"] }] } }],
+    [
+      "generativelanguage.googleapis.com/v1beta/models/gemini-test-pro:generateContent",
+      (u, init) => {
+        sent.push({ to: "google", key: init.headers["x-goog-api-key"], ...JSON.parse(init.body) });
+        return { json: { candidates: [{ content: { parts: [{ text: reply }] }, finishReason: "STOP" }] } };
       },
     ],
   ]);
@@ -2047,34 +2067,77 @@ test("AI 助手的模型: the admin allows models and a default; the teacher's p
   await addMember(env, site.id, "teacher@lab.tw", "admin@lab.tw");
   const app = createApp({ fetchImpl });
   const as = (email) => ({ ...env, DEV_USER_EMAIL: email });
-  await app.request("http://localhost/api/admin/ai", jsonReq("PUT", { key: TEST_KEY }), as("admin@lab.tw"));
-  const ask = (model) => app.request(`http://localhost/api/sites/${site.id}/assistant`, jsonReq("POST", { message: "改一下", context: { page: { path: "index.html", fields: [] } }, model }), as("teacher@lab.tw"));
+  const admin = (method, path, body) => app.request("http://localhost/api/admin/ai" + path, body === undefined ? { method } : jsonReq(method, body), as("admin@lab.tw"));
+  await admin("PUT", "", { key: TEST_KEY });
+  const ask = (model, message = "改一下", command) =>
+    app.request(`http://localhost/api/sites/${site.id}/assistant`, jsonReq("POST", { message, command, context: { page: { path: "index.html", fields: [] } }, model }), as("teacher@lab.tw"));
+  const me = async () => (await (await app.request("http://localhost/api/me", {}, as("teacher@lab.tw"))).json()).aiModels;
 
-  // Out of the box: all three, the standard one by default.
-  let me = await (await app.request("http://localhost/api/me", {}, as("teacher@lab.tw"))).json();
-  assert.deepEqual(me.aiModels, { allowed: ["opus", "sonnet", "haiku"], default: "opus" });
+  // Out of the box: the three everyday Claude models by name, Claude Opus 5.5 by default; Fable 5.2 is there to turn on.
+  assert.deepEqual(await me(), { allowed: ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"], default: "claude-opus-5-5", custom: [] });
   let r = await (await ask()).json();
-  assert.equal(sent.at(-1).model, "claude-opus-5-5");
-  assert.equal(sent.at(-1).fallbacks, "default");
-  assert.equal(r.model, "opus");
+  assert.deepEqual([sent.at(-1).model, sent.at(-1).fallbacks, r.model, r.modelName], ["claude-opus-5-5", "default", "claude-opus-5-5", "Claude Opus 5.5"]);
+  await ask("claude-haiku-5-5");
+  assert.deepEqual([sent.at(-1).model, sent.at(-1).fallbacks, sent.at(-1).betas], ["claude-haiku-5-5", undefined, undefined], "Haiku has no server-side fallback");
   r = await (await ask("sonnet")).json();
-  assert.deepEqual([sent.at(-1).model, sent.at(-1).fallbacks, r.model], ["claude-sonnet-5-5", "default", "sonnet"]);
-  await ask("haiku");
-  assert.equal(sent.at(-1).model, "claude-haiku-5-5");
-  assert.equal(sent.at(-1).fallbacks, undefined, "Haiku has no server-side fallback");
-  assert.equal(sent.at(-1).betas, undefined);
-  assert.match(sent.at(-1).system, /<design_standard>/, "every model gets the design standard");
+  assert.equal(r.model, "claude-sonnet-5-5", "the first version's names still work");
 
-  // The admin narrows it: only the cheaper two, Sonnet by default.
-  assert.equal((await app.request("http://localhost/api/admin/ai", jsonReq("PUT", { models: { allowed: [] } }), as("admin@lab.tw"))).status, 400);
-  assert.equal((await app.request("http://localhost/api/admin/ai", jsonReq("PUT", { models: { allowed: ["sonnet", "haiku"], default: "sonnet" } }), as("teacher@lab.tw"))).status, 403);
-  await app.request("http://localhost/api/admin/ai", jsonReq("PUT", { models: { allowed: ["haiku", "sonnet", "gpt"], default: "opus" } }), as("admin@lab.tw"));
-  me = await (await app.request("http://localhost/api/me", {}, as("teacher@lab.tw"))).json();
-  assert.deepEqual(me.aiModels, { allowed: ["sonnet", "haiku"], default: "sonnet" }, "unknown models dropped, default falls back to an allowed one");
-  r = await (await ask("opus")).json();
-  assert.deepEqual([sent.at(-1).model, r.model], ["claude-sonnet-5-5", "sonnet"], "a model that is not allowed falls back to the default");
+  // Fable 5.2 once allowed; sent without the fallback beta.
+  await admin("PUT", "", { models: { allowed: ["claude-fable-5-2", "claude-opus-5-5"], default: "claude-fable-5-2" } });
+  r = await (await ask()).json();
+  assert.deepEqual([sent.at(-1).model, sent.at(-1).fallbacks, r.modelName], ["claude-fable-5-2", undefined, "Claude Fable 5.2"]);
+
+  // OpenAI and Google keys: tested by listing models, write-only, only for admins.
+  assert.equal((await app.request("http://localhost/api/admin/ai/providers/openai", jsonReq("PUT", { key: "sk-openai-good-key-1234567890" }), as("teacher@lab.tw"))).status, 403);
+  assert.equal((await admin("PUT", "/providers/openai", { key: "short" })).status, 400);
+  assert.equal((await admin("PUT", "/providers/openai", { key: "sk-openai-bad-key-12345678901" })).status, 500, "a key OpenAI refuses is not saved");
+  assert.equal((await (await admin("GET", "")).json()).providers.openai.set, false);
+  const saved = await (await admin("PUT", "/providers/openai", { key: "sk-openai-good-key-1234567890" })).json();
+  assert.deepEqual(saved.models.map((m) => m.id), ["gpt-test-large", "gpt-test-mini"], "only chat models are offered");
+  assert.deepEqual(saved.view.providers.openai, { set: true, last4: "7890", source: "settings" });
+  assert.doesNotMatch(JSON.stringify(saved.view), /good-key/);
+  await admin("PUT", "/providers/google", { key: "AIzaGoogleTestKey1234567890" });
+  assert.deepEqual((await (await admin("GET", "/providers/google/models")).json()).models, [{ id: "gemini-test-pro", name: "Gemini Test Pro" }]);
+
+  // GPT and Gemini models by name; 自動 picks per request.
+  await admin("PUT", "", {
+    models: {
+      allowed: ["auto", "claude-haiku-5-5", "claude-opus-5-5", "openai:gpt-test-mini", "google:gemini-test-pro", "openai:bad id"],
+      default: "auto",
+      custom: [
+        { provider: "openai", id: "gpt-test-mini", name: "GPT Test Mini", tier: 2 },
+        { provider: "google", id: "gemini-test-pro", name: "Gemini Test Pro", tier: 3 },
+        { provider: "evil", id: "x" },
+      ],
+    },
+  });
+  const choice = await me();
+  assert.deepEqual(choice.allowed, ["auto", "claude-opus-5-5", "claude-haiku-5-5", "openai:gpt-test-mini", "google:gemini-test-pro"]);
+  assert.equal(choice.default, "auto");
+  r = await (await ask("openai:gpt-test-mini")).json();
+  assert.equal(sent.at(-1).to, "openai");
+  assert.deepEqual([sent.at(-1).model, sent.at(-1).response_format.type, sent.at(-1).messages[0].role, r.modelName, r.reply], ["gpt-test-mini", "json_object", "system", "GPT Test Mini", "好"], "a fenced JSON answer is read");
+  assert.match(sent.at(-1).messages[0].content, /<design_standard>[\s\S]*JSON Schema/);
+  r = await (await ask("google:gemini-test-pro")).json();
+  assert.deepEqual([sent.at(-1).to, sent.at(-1).key, sent.at(-1).generationConfig.responseMimeType, r.modelName], ["google", "AIzaGoogleTestKey1234567890", "application/json", "Gemini Test Pro"]);
+  // 自動: a typo check goes to the quickest model, a translation to a strong one (Claude first on a tie).
+  r = await (await ask("auto", "檢查錯字")).json();
+  assert.equal(r.model, "claude-haiku-5-5");
+  r = await (await ask("auto", "把這段翻成英文")).json();
+  assert.equal(r.model, "claude-opus-5-5");
+  r = await (await ask(undefined, "改一下標題")).json();
+  assert.equal(r.model, "openai:gpt-test-mini", "everyday requests go to the cheapest model of the middle tier");
+  r = await (await ask("auto", "", "polish")).json();
+  assert.equal(r.model, "claude-haiku-5-5");
   const logged = await env.DB.prepare("SELECT detail FROM events WHERE kind = 'ai_assist' ORDER BY id DESC LIMIT 1").first();
-  assert.match(logged.detail, /^〔sonnet〕/);
+  assert.match(logged.detail, /^〔Claude Haiku 5\.5〕\[polish\]/);
+
+  // Without its company's key a model is not offered.
+  await admin("DELETE", "/providers/google");
+  assert.ok(!(await me()).allowed.includes("google:gemini-test-pro"));
+  r = await (await ask("google:gemini-test-pro")).json();
+  assert.notEqual(r.model, "google:gemini-test-pro");
+  assert.equal((await admin("PUT", "", { models: { allowed: [] } })).status, 400);
 });
 
 /* ============ v4.33 邀請老師自己建立網站 */

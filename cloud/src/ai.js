@@ -10,7 +10,8 @@ import { SITE_FIELDS } from "../../src/site/siteData.js";
 import { BLOCK_CATALOG } from "../../src/site/blockCatalog.js";
 import { designBrief, commandById, registerOf } from "../../src/site/design.js";
 import { STYLE_PACKS, PACK_IDS } from "../../src/site/stylePacks.js";
-import { ASSIST_MODELS, cleanModelChoice, pickModel } from "../../src/site/aiModels.js";
+import { modelCatalog, cleanModelChoice, pickModel, DEFAULT_MODEL } from "../../src/site/aiModels.js";
+import { providerJson, providerKeys, providerView } from "./providers.js";
 
 const BLOCK_IDS = BLOCK_CATALOG.filter((b) => !b.image).map((b) => b.id);
 
@@ -34,6 +35,7 @@ export async function aiConfig(env) {
   const key = env.ANTHROPIC_API_KEY || rows.ai_key || "";
   return {
     key,
+    providerKeys: await providerKeys(env),
     source: env.ANTHROPIC_API_KEY ? "env" : rows.ai_key ? "settings" : null,
     dailyLimit: Number.isFinite(limit) && limit >= 1 && limit <= 500 ? limit : AI_DAILY_LIMIT,
     off: new Set(Array.isArray(off) ? off.map(String) : []),
@@ -45,6 +47,13 @@ export async function aiConfig(env) {
       }
     })(),
   };
+}
+
+// What teachers may pick right now: models whose company has no key yet are left out.
+export function usableModels(config) {
+  const cat = modelCatalog(config.models);
+  const ok = (k) => k === "auto" || cat[k]?.provider === "anthropic" || !!config.providerKeys?.[cat[k]?.provider];
+  return cleanModelChoice({ ...config.models, allowed: config.models.allowed.filter(ok) });
 }
 
 export const aiEnabledFor = (config, siteId) => !!config.key && !config.off.has(siteId);
@@ -79,6 +88,7 @@ export async function aiAdminView(env, now = Date.now()) {
     last4: config.key ? config.key.slice(-4) : null,
     dailyLimit: config.dailyLimit,
     models: config.models,
+    providers: await providerView(env),
     month: Number(month?.n || 0),
     sites: sites.map((s) => ({ id: s.id, slug: s.slug, name: s.name, enabled: !config.off.has(s.id), today: used.get(s.id) || 0 })),
   };
@@ -385,7 +395,16 @@ const taipeiDate = (now) => new Date(now + 8 * 3600 * 1000).toISOString().slice(
 // and rule domains are used, and only its kinds of change are kept.
 // lab: the lab profile as text (labProfile.js profileText).
 // model: a key of ASSIST_MODELS; choice: the admin's { allowed, default }.
-export async function aiAssist(env, { message, history = [], context, command, model }, fetchImpl, key, now = Date.now(), lab = "", choice = null) {
+// Other providers sometimes wrap the JSON in a code fence or a sentence.
+const jsonPart = (text) => {
+  const t = String(text || "").trim();
+  if (t.startsWith("{")) return t;
+  const a = t.indexOf("{");
+  const b = t.lastIndexOf("}");
+  return a >= 0 && b > a ? t.slice(a, b + 1) : t;
+};
+
+export async function aiAssist(env, { message, history = [], context, command, model }, fetchImpl, key, now = Date.now(), lab = "", choice = null, keys = null) {
   if (!key) throw new RepoError(503, "AI 助手尚未設定（管理者需要在「平台設定」放入 API 金鑰）。");
   const cmd = command ? commandById(String(command)) : null;
   if (command && (!cmd || cmd.local)) throw new RepoError(400, "沒有這個指令。");
@@ -400,30 +419,38 @@ export async function aiAssist(env, { message, history = [], context, command, m
     .slice(-8)
     .map((h) => ({ role: h.role, content: clip(h.text, 4000) }));
   while (turns.length && turns[0].role !== "user") turns.shift();
-  const used = choice ? pickModel(model, choice) : "opus";
-  const spec = ASSIST_MODELS[used];
-  let response;
-  try {
-    response = await client(key, fetchImpl, 90_000).beta.messages.create({
-      model: spec.id,
-      max_tokens: 16000,
-      ...(spec.fallback ? { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" } : {}),
-      output_config: { effort: "low", format: { type: "json_schema", schema: ASSIST_SCHEMA } },
-      system: withDesign(ASSIST_SYSTEM, { domains: cmd ? cmd.domains : null, register: registerOf(context?.page?.path), lab, antiPatterns: true }),
-      messages: [
-        ...turns,
-        { role: "user", content: `<site_context>\n${site}\n</site_context>\n\n今天是 ${taipeiDate(now)}（台灣時間）。\n\n老師說：${ask}` },
-      ],
-    });
-  } catch (e) {
-    throw aiError(e);
+  const models = choice || cleanModelChoice(null);
+  const used = choice ? pickModel(model, choice, { command: cmd?.id, message: extra }) : DEFAULT_MODEL;
+  const spec = modelCatalog(models)[used] || modelCatalog(models)[DEFAULT_MODEL];
+  const system = withDesign(ASSIST_SYSTEM, { domains: cmd ? cmd.domains : null, register: registerOf(context?.page?.path), lab, antiPatterns: true });
+  const messages = [
+    ...turns,
+    { role: "user", content: `<site_context>\n${site}\n</site_context>\n\n今天是 ${taipeiDate(now)}（台灣時間）。\n\n老師說：${ask}` },
+  ];
+  let answer;
+  if (spec.provider === "anthropic") {
+    let response;
+    try {
+      response = await client(key, fetchImpl, 90_000).beta.messages.create({
+        model: spec.id,
+        max_tokens: 16000,
+        ...(spec.fallback ? { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" } : {}),
+        output_config: { effort: "low", format: { type: "json_schema", schema: ASSIST_SCHEMA } },
+        system,
+        messages,
+      });
+    } catch (e) {
+      throw aiError(e);
+    }
+    if (response.stop_reason === "refusal") throw new RepoError(422, "助手無法處理這個要求，請換個說法。");
+    if (response.stop_reason === "max_tokens") throw new RepoError(502, "要改的內容太多，助手沒寫完。請一次改一個區塊。");
+    answer = response.content.find((b) => b.type === "text")?.text || "";
+  } else {
+    answer = await providerJson(spec.provider, { key: keys?.[spec.provider], model: spec.id, system, messages, schema: ASSIST_SCHEMA }, fetchImpl);
   }
-  if (response.stop_reason === "refusal") throw new RepoError(422, "助手無法處理這個要求，請換個說法。");
-  if (response.stop_reason === "max_tokens") throw new RepoError(502, "要改的內容太多，助手沒寫完。請一次改一個區塊。");
-  const block = response.content.find((b) => b.type === "text");
   let data;
   try {
-    data = JSON.parse(block?.text || "");
+    data = JSON.parse(jsonPart(answer));
   } catch {
     throw new RepoError(502, "助手的回應格式不正確，請再試一次。");
   }

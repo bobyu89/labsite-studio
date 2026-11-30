@@ -37,7 +37,9 @@ import { enc as utf8enc, dec as utf8dec } from "./bytes.js";
 import { adminOverview } from "./overview.js";
 import { crawlSite } from "./webText.js";
 import { grantBuild, buildState, useBuildAi, finishBuild, cancelBuild, buildInvites } from "./build.js";
-import { aiProfileImport, aiFindTeacher, aiThemes, aiAssist, aiDescribePhoto, aiQuickNews, aiSitePlan, aiHealth, aiUsage, aiConfig, aiEnabledFor, aiAdminView, saveAiSettings, removeAiKey, testAiKey } from "./ai.js";
+import { aiProfileImport, aiFindTeacher, aiThemes, aiAssist, aiDescribePhoto, aiQuickNews, aiSitePlan, aiHealth, aiUsage, aiConfig, aiEnabledFor, aiAdminView, saveAiSettings, removeAiKey, testAiKey, usableModels } from "./ai.js";
+import { saveProviderKey, listProviderModels, providerKeys } from "./providers.js";
+import { modelName } from "../../src/site/aiModels.js";
 import {
   RepoError,
   isAdmin,
@@ -220,7 +222,7 @@ export function createApp({ fetchImpl = (...a) => fetch(...a) } = {}) {
       // 邀請老師自己建立網站: the wizard is open to this teacher until they build one.
       build: user.admin ? null : await buildState(c.env, user.email),
       ai: !!ai.key,
-      aiModels: ai.models,
+      aiModels: usableModels(ai),
       aiOff: sites.filter((s) => ai.off.has(s.id)).map((s) => s.id),
       sites: await (async () => {
         const keys = sites.flatMap((s) => ["review:" + s.id, "schedule:" + s.id, "health:" + s.id]);
@@ -337,6 +339,32 @@ export function createApp({ fetchImpl = (...a) => fetch(...a) } = {}) {
   app.post("/api/admin/backup/run", requireAdmin, async (c) => {
     const done = await backupAll(c.env, fetchImpl);
     return c.json({ done, view: await backupAdminView(c.env) });
+  });
+
+  // OpenAI / Google keys for the AI 助手: checked by listing the models, stored write-only.
+  const PROVIDER_ENV = { openai: "OPENAI_API_KEY", google: "GEMINI_API_KEY" };
+  app.put("/api/admin/ai/providers/:p", requireAdmin, async (c) => {
+    const p = c.req.param("p");
+    if (!PROVIDER_ENV[p]) throw new RepoError(404, "不認得這個 AI 公司。");
+    if (c.env[PROVIDER_ENV[p]]) throw new RepoError(409, `金鑰目前由 Cloudflare 的 ${PROVIDER_ENV[p]} 設定提供，請到 Cloudflare 更換。`);
+    const body = await c.req.json().catch(() => ({}));
+    const key = String(body.key || "").trim();
+    await saveProviderKey(c.env, p, key, c.get("user").email, Date.now(), true);
+    const models = await listProviderModels(p, key, fetchImpl);
+    await saveProviderKey(c.env, p, key, c.get("user").email);
+    return c.json({ view: await aiAdminView(c.env), models });
+  });
+  app.delete("/api/admin/ai/providers/:p", requireAdmin, async (c) => {
+    const p = c.req.param("p");
+    if (!PROVIDER_ENV[p]) throw new RepoError(404, "不認得這個 AI 公司。");
+    if (c.env[PROVIDER_ENV[p]]) throw new RepoError(409, `金鑰目前由 Cloudflare 的 ${PROVIDER_ENV[p]} 設定提供，請到 Cloudflare 移除。`);
+    await saveProviderKey(c.env, p, null);
+    return c.json(await aiAdminView(c.env));
+  });
+  app.get("/api/admin/ai/providers/:p/models", requireAdmin, async (c) => {
+    const p = c.req.param("p");
+    if (!PROVIDER_ENV[p]) throw new RepoError(404, "不認得這個 AI 公司。");
+    return c.json({ models: await listProviderModels(p, (await providerKeys(c.env))[p], fetchImpl) });
   });
 
   app.post("/api/admin/ai/test", requireAdmin, async (c) => {
@@ -585,8 +613,10 @@ export function createApp({ fetchImpl = (...a) => fetch(...a) } = {}) {
   app.post("/api/sites/:id/assistant", async (c) => {
     const { site, config, remaining } = await aiGate(c);
     const body = await c.req.json().catch(() => ({}));
-    const result = await aiAssist(c.env, body, fetchImpl, config.key, Date.now(), await labText(c.env, site), config.models);
-    await logEvent(c.env, site.id, "ai_assist", null, c.get("user").email, `〔${result.model}〕` + (body.command ? "[" + String(body.command).slice(0, 20) + "] " : "") + String(body.message || "").slice(0, 300));
+    const models = usableModels(config);
+    const result = await aiAssist(c.env, body, fetchImpl, config.key, Date.now(), await labText(c.env, site), models, config.providerKeys);
+    result.modelName = modelName(result.model, models);
+    await logEvent(c.env, site.id, "ai_assist", null, c.get("user").email, `〔${result.modelName}〕` + (body.command ? "[" + String(body.command).slice(0, 20) + "] " : "") + String(body.message || "").slice(0, 300));
     return c.json({ ...result, remaining });
   });
 
