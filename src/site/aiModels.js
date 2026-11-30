@@ -12,25 +12,27 @@ export const PROVIDERS = {
 };
 export const EXTRA_PROVIDERS = ["openai", "google"];
 
-// Claude models: tier 1 quick … 4 strongest; usd = one assistant request, estimated.
+// Claude models: tier 1 quick … 4 strongest; usd = one assistant request, estimated
+// (for cost planning only — the editor describes models by what they are good at, not price).
 export const CLAUDE_MODELS = {
   "claude-fable-5-2": {
     name: "Claude Fable 5.2",
-    note: "Anthropic 最強的模型，適合整頁改寫、長篇翻譯；比較慢、比較貴",
+    note: "想得最深、最能處理長內容。適合整頁改寫、長篇中英翻譯、需要仔細斟酌的研究介紹；回應比較慢",
     usd: 0.24,
     tier: 4,
     fallback: false,
   },
-  "claude-opus-5-5": { name: "Claude Opus 5.5", note: "改寫、整段新內容、翻譯都穩定", usd: 0.12, tier: 3, fallback: true },
-  "claude-sonnet-5-5": { name: "Claude Sonnet 5.5", note: "日常修改夠用，價錢約 Opus 的一半", usd: 0.06, tier: 2, fallback: true },
+  "claude-opus-5-5": { name: "Claude Opus 5.5", note: "寫作和改寫穩定。適合寫一段新內容、重寫研究主題、中英翻譯", usd: 0.12, tier: 3, fallback: true },
+  "claude-sonnet-5-5": { name: "Claude Sonnet 5.5", note: "反應快、品質好。適合日常修改：換個說法、加一則消息、調整段落", usd: 0.06, tier: 2, fallback: true },
   // Claude Haiku 5.5 has no server-side refusal fallback: the request is sent without it.
-  "claude-haiku-5-5": { name: "Claude Haiku 5.5", note: "錯字、潤飾、格式這類簡單的事，最快最便宜", usd: 0.003, tier: 1, fallback: false },
+  "claude-haiku-5-5": { name: "Claude Haiku 5.5", note: "回應最快。適合錯字、標點、日期格式這類小修改", usd: 0.003, tier: 1, fallback: false },
 };
 export const AUTO = "auto";
 export const DEFAULT_MODEL = "claude-opus-5-5";
 // Names the first version stored (標準／省錢／最省).
 const LEGACY = { opus: "claude-opus-5-5", sonnet: "claude-sonnet-5-5", haiku: "claude-haiku-5-5" };
 const TIERS = { 1: "快速", 2: "一般", 3: "強" };
+const TIER_USE = { 1: "適合錯字、格式這類小修改", 2: "適合日常修改", 3: "適合改寫、寫新內容和翻譯" };
 export const TIER_NAMES = TIERS;
 
 const ID_RE = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,79}$/;
@@ -53,7 +55,7 @@ export function modelCatalog(choice) {
   for (const [id, m] of Object.entries(CLAUDE_MODELS)) out[id] = { key: id, provider: "anthropic", id, ...m };
   for (const c of choice?.custom || []) {
     const key = customKey(c.provider, c.id);
-    out[key] = { key, provider: c.provider, id: c.id, name: c.name, note: `${PROVIDERS[c.provider].name} 的模型（${TIERS[c.tier]}）`, usd: null, tier: c.tier, fallback: false };
+    out[key] = { key, provider: c.provider, id: c.id, name: c.name, note: `${PROVIDERS[c.provider].name} 的 ${PROVIDERS[c.provider].family} 模型。${TIER_USE[c.tier]}`, usd: null, tier: c.tier, fallback: false };
   }
   return out;
 }
@@ -119,12 +121,4 @@ export const selectedModel = (asked, choice) => {
   return choice.allowed.includes(k) ? k : choice.default;
 };
 
-// Rough NT$ per request for the picker (fx: NT$ per US$); null when unknown.
-export function perCallTwd(key, choice, fx = 32) {
-  if (key === AUTO) return "依要求";
-  const m = modelCatalog(choice)[key];
-  if (!m || m.usd == null) return `依 ${PROVIDERS[m?.provider]?.name || "原廠"} 計價`;
-  const twd = m.usd * fx;
-  return twd < 1 ? "不到 NT$1" : "約 NT$" + Math.round(twd);
-}
 export const modelName = (key, choice) => (key === AUTO ? "自動" : modelCatalog(choice)[key]?.name || key);

@@ -5,7 +5,7 @@
 import React, { useState } from "react";
 import { Button } from "@radix-ui/themes";
 import { Trash } from "@phosphor-icons/react";
-import { modelCatalog, perCallTwd, modelName, AUTO, PROVIDERS, EXTRA_PROVIDERS, TIER_NAMES, customKey } from "../site/aiModels.js";
+import { modelCatalog, modelName, AUTO, PROVIDERS, EXTRA_PROVIDERS, TIER_NAMES, customKey } from "../site/aiModels.js";
 
 const PROVIDER_NOTE = {
   openai: "老師的要求和網頁文字會送到 OpenAI。請確認符合學校的資料規定。",
@@ -96,7 +96,7 @@ export default function ModelSettings({ p, view, show }) {
           </span>
         </label>
         <span className="muted">
-          {k === AUTO ? "依要求自動選：錯字、格式用快的模型，翻譯、改寫用強的模型（只在開放的模型裡選）。" : `${m.note}・每次${perCallTwd(k, models)}`}
+          {k === AUTO ? "依要求自動選：錯字、格式用快的模型，翻譯、改寫用強的模型（只在開放的模型裡選）。" : m.note}
           {noKey && <strong className="warn-text">　{PROVIDERS[m.provider].name} 的金鑰還沒設定，老師暫時看不到。</strong>}
         </span>
         <label className="settings-default">

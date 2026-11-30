@@ -12,7 +12,7 @@ import { previewCitation } from "../site/quickAdd.js";
 import { readNews } from "../site/news.js";
 import { blanksIn } from "../site/promptBank.js";
 import { COMMANDS } from "../site/design.js";
-import { modelCatalog, cleanModelChoice, selectedModel, perCallTwd, modelName, AUTO } from "../site/aiModels.js";
+import { modelCatalog, cleanModelChoice, selectedModel, modelName, AUTO } from "../site/aiModels.js";
 import { buildContext, resolveChanges, applyTextChange, applyPublication, applyAddItem, fillBlock, newsItem, turnSummary } from "../site/assistant.js";
 
 const same = (a, b) => String(a).replace(/\s+/g, " ").trim() === String(b).replace(/\s+/g, " ").trim();
@@ -485,7 +485,7 @@ export default function Assistant({ p, selected, sectionCount = 0, open, onOpen,
             <small id="ai-model-note">
               {model === AUTO
                 ? "依你的要求自動選：錯字、格式用快的模型，翻譯、改寫用強的模型。"
-                : `${catalog[model]?.note || ""}・每次${perCallTwd(model, choice)}`}
+                : catalog[model]?.note || ""}
             </small>
           </div>
         )}

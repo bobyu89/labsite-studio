@@ -9202,9 +9202,10 @@ button.pi-source:hover:not(:disabled) {
   gap: 8px;
   align-items: center;
 }
-.settings-model > .muted {
+.settings-check.settings-model > .muted {
   grid-column: 1;
   justify-self: start;
+  margin-left: 0;
   text-align: left;
   font-size: 13px;
   padding-left: 24px;
