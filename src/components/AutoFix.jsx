@@ -74,7 +74,7 @@ export default function AutoFix({ p, open, onClose }) {
           title: `照片沒有替代文字：${plan.noAlt.length} 張`,
           rule: "I-03",
           note: aiOn
-            ? `請 AI 看照片寫一句說明${plan.noAlt.length > 10 ? "（一次最多 10 張）" : ""}，會用掉 ${altCount} 次 AI 次數。英文頁會用英文。`
+            ? `請 AI 看照片寫一句說明${plan.noAlt.length > 10 ? "（一次最多 10 張）" : ""}，會用 ${altCount} 點 AI 點數。英文頁會用英文。`
             : "這個網站沒有開啟 AI，請在預覽點照片，自己填「替代文字」。",
           list: plan.noAlt.slice(0, 10).map((x) => name(x.path)),
           disabled: !aiOn,

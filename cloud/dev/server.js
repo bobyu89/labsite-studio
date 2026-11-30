@@ -240,15 +240,39 @@ const mockFetch = async (url, init) => {
       }),
       { headers: { "Content-Type": "application/json" } },
     );
+  const text = JSON.stringify(assist ? mockAssist(body) : { themes: mockThemes });
+  if (body.stream) return mockStream(text, body.model);
   return new Response(
     JSON.stringify({
       id: "msg_mock", type: "message", role: "assistant", model: "claude-opus-5-5",
-      content: [{ type: "text", text: JSON.stringify(assist ? mockAssist(body) : { themes: mockThemes }) }],
+      content: [{ type: "text", text }],
       stop_reason: "end_turn", stop_sequence: null, usage: { input_tokens: 0, output_tokens: 0 },
     }),
     { headers: { "Content-Type": "application/json" } },
   );
 };
+// 邊寫邊顯示: the answer as server-sent events, a few characters every 40 ms.
+function mockStream(text, model) {
+  const enc = new TextEncoder();
+  const ev = (e) => enc.encode(`event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`);
+  return new Response(
+    new ReadableStream({
+      async start(c) {
+        c.enqueue(ev({ type: "message_start", message: { id: "msg_mock", type: "message", role: "assistant", model, content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 0, output_tokens: 0 } } }));
+        c.enqueue(ev({ type: "content_block_start", index: 0, content_block: { type: "text", text: "" } }));
+        for (let i = 0; i < text.length; i += 6) {
+          c.enqueue(ev({ type: "content_block_delta", index: 0, delta: { type: "text_delta", text: text.slice(i, i + 6) } }));
+          await new Promise((r) => setTimeout(r, 40));
+        }
+        c.enqueue(ev({ type: "content_block_stop", index: 0 }));
+        c.enqueue(ev({ type: "message_delta", delta: { stop_reason: "end_turn", stop_sequence: null }, usage: { output_tokens: 0 } }));
+        c.enqueue(ev({ type: "message_stop" }));
+        c.close();
+      },
+    }),
+    { headers: { "Content-Type": "text/event-stream" } },
+  );
+}
 // --no-key: leave the key unset, to try the 「AI 助手設定」 page (any sk-ant-… value passes the mock).
 if (flags.has("--ai-mock") && !flags.has("--no-key")) env.ANTHROPIC_API_KEY = env.ANTHROPIC_API_KEY || "mock";
 const app = createApp(flags.has("--ai-mock") ? { fetchImpl: mockFetch } : {});

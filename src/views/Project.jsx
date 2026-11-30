@@ -219,15 +219,27 @@ export default function Project({ p, device, setDevice, setConfirm }) {
   const [importOpen, setImportOpen] = useState(false);
   const [importData, setImportData] = useState(null);
   const [importDone, setImportDone] = useState({});
+  // Right after the 建立網站精靈: 從我的資料帶入 opens first, to fill the new site.
+  const [importWelcome, setImportWelcome] = useState(false);
   const openedSite = p.project?.source.kind === "cloud" && p.project.source.writable ? p.project.source.site.id : null;
   useEffect(() => {
     if (!openedSite) return;
     // On LabSite Cloud the tour and the start screen take the place of the
     // three-step card (still under 使用說明).
     setGuide(false);
+    let fromWizard = false;
+    try {
+      fromWizard = sessionStorage.getItem("labsite.afterWizard") === openedSite;
+      if (fromWizard) sessionStorage.removeItem("labsite.afterWizard");
+    } catch {
+      /* open as usual */
+    }
     const t = setTimeout(() => {
       countStartOpen();
-      if (firstOn) setStart(true);
+      if (fromWizard && p.ai?.available) {
+        setImportWelcome(true);
+        setImportOpen(true);
+      } else if (firstOn) setStart(true);
       else if (!tourDone()) setTour(true);
       else if (!startSkipped()) setStart(true);
     }, 1200);
@@ -801,7 +813,15 @@ export default function Project({ p, device, setDevice, setConfirm }) {
         <ProfileImport
           p={p}
           open={importOpen}
-          onClose={() => setImportOpen(false)}
+          welcome={importWelcome}
+          onClose={() => {
+            setImportOpen(false);
+            // Leaving the welcome: the usual start screen (三個步驟 for someone new) takes over.
+            if (importWelcome) {
+              setImportWelcome(false);
+              if (firstOn || !startSkipped()) setStart(true);
+            }
+          }}
           data={importData}
           setData={(d) => {
             setImportData(d);
@@ -810,12 +830,14 @@ export default function Project({ p, device, setDevice, setConfirm }) {
           done={importDone}
           onAsk={(page, text, id) => {
             setImportOpen(false);
+            setImportWelcome(false);
             setImportDone((x) => ({ ...x, [id]: true }));
             enter("blocks", page);
             setPendingAsk({ page, text });
           }}
           onPapers={(entries, id) => {
             setImportOpen(false);
+            setImportWelcome(false);
             if (id) setImportDone((x) => ({ ...x, [id]: true }));
             // Papers read from a CV (entries), or an ORCID record ({ works, orcid }).
             setBulkPub(Array.isArray(entries) ? { entries, n: Date.now() } : entries?.works ? { works: entries.works, orcid: entries.orcid, n: Date.now() } : { n: Date.now() });

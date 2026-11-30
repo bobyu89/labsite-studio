@@ -13,6 +13,7 @@ import { readNews } from "../site/news.js";
 import { blanksIn } from "../site/promptBank.js";
 import { COMMANDS } from "../site/design.js";
 import { modelCatalog, cleanModelChoice, selectedModel, modelName, AUTO } from "../site/aiModels.js";
+import { partialString } from "../site/streamJson.js";
 import { buildContext, resolveChanges, applyTextChange, applyPublication, applyAddItem, fillBlock, newsItem, turnSummary } from "../site/assistant.js";
 
 const same = (a, b) => String(a).replace(/\s+/g, " ").trim() === String(b).replace(/\s+/g, " ").trim();
@@ -186,6 +187,7 @@ export default function Assistant({ p, selected, sectionCount = 0, open, onOpen,
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [remaining, setRemaining] = useState(null);
+  const [live, setLive] = useState(""); // the reply so far, while it is written
   const input = useRef(null);
   const end = useRef(null);
   const nextId = useRef(1);
@@ -275,7 +277,11 @@ export default function Assistant({ p, selected, sectionCount = 0, open, onOpen,
       const pairHtml = p.pair ? await p.ensureLoaded(p.pair) : null;
       const siteText = p.siteData?.text ?? null;
       const { context, index } = buildContext({ path: p.current, html: p.html, pairPath: p.pair, pairHtml, siteText, pages: p.pages, labelOf: p.labelOf, selected });
-      const r = await p.ai.ask({ message: ask, history, context, model, ...(cmd ? { command: cmd.id } : {}) });
+      let raw = "";
+      const r = await p.ai.ask({ message: ask, history, context, model, ...(cmd ? { command: cmd.id } : {}) }, (piece) => {
+        raw += piece;
+        setLive(partialString(raw, "reply"));
+      });
       const cards = resolveChanges(r.changes, index, { siteText, labelOf: p.labelOf, theme: p.theme }).map((c) => ({ ...c, id: nextId.current++, state: null }));
       setRemaining(r.remaining ?? null);
       setTurns((t) => [...t, { id: nextId.current++, role: "assistant", text: r.reply, cards, model: r.model, modelName: r.modelName, auto: model === AUTO }]);
@@ -283,6 +289,7 @@ export default function Assistant({ p, selected, sectionCount = 0, open, onOpen,
       setTurns((t) => [...t, { id: nextId.current++, role: "assistant", text: e.message, error: true, cards: [] }]);
     } finally {
       setBusy(false);
+      setLive("");
     }
   }
 
@@ -441,10 +448,16 @@ export default function Assistant({ p, selected, sectionCount = 0, open, onOpen,
             </div>
           ),
         )}
-        {busy && (
+        {busy && !live && (
           <p className="ai-waiting" role="status">
             助手正在看這一頁…
           </p>
+        )}
+        {busy && live && (
+          <div className="ai-answer ai-live" aria-live="polite">
+            <p>{live}</p>
+            <p className="ai-waiting">正在寫修改建議…</p>
+          </div>
         )}
         <span ref={end} />
       </div>
@@ -508,7 +521,7 @@ export default function Assistant({ p, selected, sectionCount = 0, open, onOpen,
         {form}
         {blankNote}
         <p className="small-note">
-          {remaining !== null ? `這個網站今天還可以用 ${remaining} 次。` : ""}這一頁的文字會送到 AI 服務（Anthropic）處理。
+          {remaining !== null ? `這個網站今天還剩 ${remaining} 點 AI 點數。` : ""}這一頁的文字會送到 AI 服務（Anthropic）處理。
         </p>
       </div>
     </div>

@@ -853,7 +853,7 @@ test("AI settings: admin only, key is write-only, per-site switch, daily cap, ke
   const empty = await (await admin("GET", "")).json();
   assert.deepEqual(
     { configured: empty.configured, last4: empty.last4, dailyLimit: empty.dailyLimit, source: empty.source },
-    { configured: false, last4: null, dailyLimit: 20, source: null },
+    { configured: false, last4: null, dailyLimit: 80, source: null },
   );
   assert.deepEqual(empty.sites.map((s) => [s.name, s.enabled, s.today]), [["宋老師研究室", true, 0]]);
 
@@ -864,10 +864,10 @@ test("AI settings: admin only, key is write-only, per-site switch, daily cap, ke
   assert.equal((await (await admin("GET", "")).json()).configured, false);
   assert.equal((await admin("POST", "/test", {})).status, 400, "nothing stored to test yet");
 
-  const saved = await admin("PUT", "", { key: "  " + TEST_KEY + "\n", dailyLimit: 2 });
+  const saved = await admin("PUT", "", { key: "  " + TEST_KEY + "\n", dailyLimit: 4 });
   assert.equal(saved.status, 200);
   const view = await saved.json();
-  assert.deepEqual([view.configured, view.source, view.last4, view.dailyLimit], [true, "settings", "3f9a", 2]);
+  assert.deepEqual([view.configured, view.source, view.last4, view.dailyLimit], [true, "settings", "3f9a", 4]);
   assert.ok(!JSON.stringify(view).includes(TEST_KEY), "the key never comes back");
   const me = await (await app.request("http://localhost/api/me", {}, as("teacher@lab.tw"))).json();
   assert.deepEqual([me.ai, me.aiOff], [true, []]);
@@ -886,9 +886,9 @@ test("AI settings: admin only, key is write-only, per-site switch, daily cap, ke
   const header = typeof sent.headers.get === "function" ? sent.headers.get("x-api-key") : sent.headers["x-api-key"];
   assert.equal(header, TEST_KEY);
   assert.equal((await theme()).status, 200);
-  assert.equal((await theme()).status, 429, "daily limit of 2");
+  assert.equal((await theme()).status, 429, "daily limit of 4 points: a theme is 2");
   const usage = await (await admin("GET", "")).json();
-  assert.deepEqual([usage.month, usage.sites[0].today], [2, 2]);
+  assert.deepEqual([usage.month, usage.sites[0].today], [4, 4], "counted in points");
 
   // Switching the site off hides the feature from its editors.
   await admin("PUT", "", { dailyLimit: 50, off: [site.id] });
@@ -964,7 +964,7 @@ test("assistant: sends the page as context, returns cleaned proposals, never cha
   });
   assert.equal(ok.status, 200);
   const data = await ok.json();
-  assert.equal(data.remaining, 19);
+  assert.equal(data.remaining, 76, "Claude Opus 5.5 uses 4 points");
   assert.match(data.reply, /套用/);
   assert.deepEqual(data.changes.map((c) => c.type), ["add_news", "set_text", "set_site", "add_publication"], "malformed and unknown changes are dropped");
   assert.equal(data.changes[1].text, "新的標題");
@@ -1021,7 +1021,7 @@ test("photo description: image sent as base64 to the model, suggestions returned
   const ok = await ask({ image, mediaType: "image/jpeg", note: "2026-11-01 聚餐" });
   assert.equal(ok.status, 200);
   const out = await ok.json();
-  assert.deepEqual([out.caption, out.alt_en, out.remaining], ["研究室成員合影", "Lab members in a group photo.", 19]);
+  assert.deepEqual([out.caption, out.alt_en, out.remaining], ["研究室成員合影", "Lab members in a group photo.", 79]);
   const sent = JSON.parse(fetchImpl.calls.find((c) => c.url.includes("/v1/messages")).body);
   assert.deepEqual(sent.messages[0].content[0], { type: "image", source: { type: "base64", media_type: "image/jpeg", data: image } });
   assert.match(sent.messages[0].content[1].text, /2026-11-01 聚餐/);
@@ -1389,7 +1389,7 @@ test("AI themes: structured request, contrast-checked results, refusal, rate lim
   assert.equal(ok.status, 200);
   const { themes, remaining } = await ok.json();
   assert.equal(themes.length, 3);
-  assert.equal(remaining, 19);
+  assert.equal(remaining, 78);
   for (const t of themes) {
     assert.deepEqual(contrastIssues(t.vars), [], t.name);
     assert.ok(t.fontUrl.startsWith("https://fonts.googleapis.com/"));
@@ -1414,11 +1414,11 @@ test("AI themes: structured request, contrast-checked results, refusal, rate lim
   assert.equal((await call({ description: "x" })).status, 400, "too short");
   assert.equal((await call({ description: "好" }, "stranger@lab.tw")).status, 403, "not a member");
 
-  // Daily cap: only successful requests count.
-  for (let i = 0; i < 19; i++) assert.equal((await call({ description: "第 " + i + " 次" })).status, 200);
+  // Daily cap, in points (a theme is 2 of the 80): only successful requests count.
+  for (let i = 0; i < 39; i++) assert.equal((await call({ description: "第 " + i + " 次" })).status, 200);
   const capped = await call({ description: "再一次" });
   assert.equal(capped.status, 429);
-  assert.match((await capped.json()).error, /今天的 AI 次數用完了（20 次）/);
+  assert.match((await capped.json()).error, /今天的 AI 點數用完了（已用 80 點，每天 80 點）/);
 
   // No key: the feature reports itself as off.
   const bare = fakeEnv();
@@ -1981,7 +1981,7 @@ test("從我的資料帶入: a CV PDF goes to the AI as a document, an old websi
   assert.match(sent[0].system, /<design_standard>/);
   assert.deepEqual(r.education, [{ zh: "博士", en: "PhD" }], "empty entries dropped");
   assert.deepEqual(r.publications.map((x) => [x.title, x.year, x.doi]), [["A", 2025, "10.1111/jan.15599"], ["B", null, ""]], "bad years and DOIs cleared, untitled dropped");
-  assert.equal(r.remaining, 19);
+  assert.equal(r.remaining, 70, "從我的資料帶入 uses 10 points");
 
   const w = await (await post({ url: "https://www.example.edu.tw/~wang/" })).json();
   assert.deepEqual(w.pages, ["https://www.example.edu.tw/~wang/"]);
@@ -2196,22 +2196,23 @@ test("邀請老師建立網站: a link and one wizard site for an invited teache
   assert.equal(link.email, "he@uni.edu.tw");
   assert.match(link.url, /\/\?invite=[0-9a-f]{64}$/);
   assert.ok(link.buildUntil > link.expiresAt, "the teacher has longer to build than to open the link");
-  const { BUILD_AI_MAX } = await import("../cloud/src/build.js");
-  assert.equal(BUILD_AI_MAX, 30);
+  const { BUILD_POINTS } = await import("../cloud/src/build.js");
+  assert.equal(BUILD_POINTS, 120);
   const me = await (await call("GET", "/me", undefined, he)).json();
-  assert.deepEqual([me.sites.length, me.build.aiLeft, me.build.expiresAt], [0, 30, link.buildUntil]);
+  assert.deepEqual([me.sites.length, me.build.aiLeft, me.build.expiresAt], [0, 120, link.buildUntil]);
 
   // The wizard works for the invited teacher, but not before the AI key is set (and that costs nothing).
   assert.equal((await call("POST", "/wizard/plan", answers, he)).status, 503);
   await call("PUT", "/admin/ai", { key: TEST_KEY });
   assert.equal((await call("POST", "/wizard/plan", answers, he)).status, 200);
   assert.equal((await call("POST", "/wizard/themes", { description: "溫和、安靜" }, he)).status, 502, "the canned plan is not a theme: AI error, still counted");
-  assert.equal((await (await call("GET", "/me", undefined, he)).json()).build.aiLeft, 28);
+  assert.equal((await (await call("GET", "/me", undefined, he)).json()).build.aiLeft, 114, "a plan is 4 points, colours 2");
   for (let i = 0; i < 28; i++) await call("POST", "/wizard/plan", answers, he);
   const spent = await call("POST", "/wizard/plan", answers, he);
-  assert.equal(spent.status, 429);
-  assert.match((await spent.json()).error, /30 次/);
+  assert.equal(spent.status, 429, "2 points left is not enough for a plan");
+  assert.match((await spent.json()).error, /120 點/);
   assert.equal(calls, 30, "no AI request past the limit");
+  assert.equal((await call("POST", "/wizard/themes", { description: "溫和" }, he)).status, 502, "2 points still pay for colours");
 
   // Only a wizard site from the basic template; a GitHub import is refused.
   assert.equal((await call("POST", "/sites", { github: "bobyu89/sung-lab-website" }, he)).status, 403);
@@ -2230,7 +2231,7 @@ test("邀請老師建立網站: a link and one wizard site for an invited teache
   // The admin sees what became of each invitation, and can take one back.
   await call("POST", "/admin/build-invites", { email: "lin@uni.edu.tw" });
   const list = (await (await call("GET", "/admin/build-invites")).json()).invites;
-  assert.deepEqual(list.map((x) => [x.email, x.state, x.aiUsed]).sort(), [["he@uni.edu.tw", "built", 30], ["lin@uni.edu.tw", "waiting", 0]]);
+  assert.deepEqual(list.map((x) => [x.email, x.state, x.aiUsed]).sort(), [["he@uni.edu.tw", "built", 120], ["lin@uni.edu.tw", "waiting", 0]]);
   assert.equal(list.find((x) => x.state === "built").siteId, site.id);
   assert.equal((await call("DELETE", "/admin/build-invites/" + encodeURIComponent("lin@uni.edu.tw"), undefined, he)).status, 403);
   const left = (await (await call("DELETE", "/admin/build-invites/" + encodeURIComponent("lin@uni.edu.tw"))).json()).invites;
@@ -2241,4 +2242,95 @@ test("邀請老師建立網站: a link and one wizard site for an invited teache
   const { buildState, grantBuild, BUILD_TTL } = await import("../cloud/src/build.js");
   await grantBuild(env, "old@uni.edu.tw", "admin@lab.tw", Date.now() - BUILD_TTL - 1000);
   assert.equal(await buildState(env, "old@uni.edu.tw"), null);
+});
+
+/* ============ v4.35 AI 點數 */
+test("AI 點數: each model and feature uses its points; old rows and an old daily limit still count", async () => {
+  const fetchImpl = scriptedFetch([
+    [
+      "api.anthropic.com/v1/messages",
+      () => ({ json: { id: "m", type: "message", role: "assistant", model: "x", content: [{ type: "text", text: JSON.stringify({ reply: "好", changes: [] }) }], stop_reason: "end_turn", stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 } } }),
+    ],
+  ]);
+  const env = fakeEnv();
+  const site = await seed(env);
+  const app = createApp({ fetchImpl });
+  await app.request("http://localhost/api/admin/ai", jsonReq("PUT", { key: TEST_KEY, models: { allowed: ["claude-haiku-5-5", "claude-fable-5-2"], default: "claude-haiku-5-5" } }), env);
+  const ask = (model) => app.request(`http://localhost/api/sites/${site.id}/assistant`, jsonReq("POST", { message: "改一下", context: { page: { path: "index.html", fields: [] } }, model }), env);
+  assert.equal((await (await ask("claude-haiku-5-5")).json()).remaining, 79);
+  assert.equal((await (await ask("claude-fable-5-2")).json()).remaining, 71);
+  const rows = (await env.DB.prepare("SELECT points FROM events WHERE kind = 'ai_assist' ORDER BY id").all()).results;
+  assert.deepEqual(rows.map((r) => r.points), [1, 8]);
+
+  // A row from before points counts as its feature's usual weight (the assistant: 4).
+  await env.DB.prepare("INSERT INTO events (site_id, kind, actor, created_at) VALUES (?, 'ai_assist', 'x', ?)").bind(site.id, Date.now()).run();
+  const view = await (await app.request("http://localhost/api/admin/ai", {}, env)).json();
+  assert.deepEqual([view.sites[0].today, view.month], [13, 13]);
+
+  // A daily limit saved as requests (before points) counts 4 points each, until the admin saves points.
+  await env.DB.prepare("DELETE FROM settings WHERE key = 'ai_daily_points'").run();
+  await env.DB.prepare("INSERT INTO settings (key, value, updated_at) VALUES ('ai_daily_limit', '30', 0)").run();
+  assert.equal((await (await app.request("http://localhost/api/admin/ai", {}, env)).json()).dailyLimit, 120);
+  await app.request("http://localhost/api/admin/ai", jsonReq("PUT", { dailyLimit: 13 }), env);
+  const capped = await ask("claude-haiku-5-5");
+  assert.equal(capped.status, 429);
+  assert.match((await capped.json()).error, /AI 點數用完了（已用 13 點，每天 13 點）/);
+  assert.equal((await app.request("http://localhost/api/admin/ai", jsonReq("PUT", { dailyLimit: 5001 }), env)).status, 400);
+});
+
+/* ============ v4.35 邊寫邊顯示 */
+test("AI 助手邊寫邊顯示: ?stream=1 sends the answer in pieces, then the cleaned result; errors arrive as a line", async () => {
+  const reply = JSON.stringify({ reply: "好的，標題改短了。", changes: [] });
+  const pieces = [reply.slice(0, 12), reply.slice(12, 25), reply.slice(25)];
+  let stopReason = "end_turn";
+  const sse = (events) => events.map((e) => `event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`).join("");
+  const sent = [];
+  const fetchImpl = scriptedFetch([
+    [
+      "api.anthropic.com/v1/messages",
+      (u, init) => {
+        sent.push(JSON.parse(init.body));
+        return {
+          headers: { "Content-Type": "text/event-stream" },
+          body: sse([
+            { type: "message_start", message: { id: "m", type: "message", role: "assistant", model: "claude-opus-5-5", content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 1, output_tokens: 0 } } },
+            { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
+            ...pieces.map((text) => ({ type: "content_block_delta", index: 0, delta: { type: "text_delta", text } })),
+            { type: "content_block_stop", index: 0 },
+            { type: "message_delta", delta: { stop_reason: stopReason, stop_sequence: null }, usage: { output_tokens: 5 } },
+            { type: "message_stop" },
+          ]),
+        };
+      },
+    ],
+  ]);
+  const env = fakeEnv();
+  const site = await seed(env);
+  const app = createApp({ fetchImpl });
+  await app.request("http://localhost/api/admin/ai", jsonReq("PUT", { key: TEST_KEY }), env);
+  const ask = async () => {
+    const res = await app.request(`http://localhost/api/sites/${site.id}/assistant?stream=1`, jsonReq("POST", { message: "把標題改短", context: { page: { path: "index.html", fields: [] } } }), env);
+    return { res, lines: (await res.text()).trim().split("\n").map((l) => JSON.parse(l)) };
+  };
+  const { res, lines } = await ask();
+  assert.match(res.headers.get("Content-Type"), /application\/x-ndjson/);
+  assert.equal(sent[0].stream, true);
+  assert.deepEqual(lines.filter((l) => l.type === "text").map((l) => l.text), pieces, "each piece as it was written");
+  const done = lines.at(-1);
+  assert.equal(done.type, "done");
+  assert.deepEqual([done.result.reply, done.result.modelName, done.result.points, done.result.remaining], ["好的，標題改短了。", "Claude Opus 5.5", 4, 76]);
+  const logged = await env.DB.prepare("SELECT points FROM events WHERE kind = 'ai_assist'").all();
+  assert.deepEqual(logged.results.map((r) => r.points), [4]);
+
+  // A refusal at the end of the stream arrives as an error line, and costs nothing.
+  stopReason = "refusal";
+  const refused = await ask();
+  assert.deepEqual([refused.lines.at(-1).type, refused.lines.at(-1).status], ["error", 422]);
+  assert.equal((await env.DB.prepare("SELECT COUNT(*) AS n FROM events WHERE kind = 'ai_assist'").first()).n, 1);
+
+  // Before any AI work (no points left), the answer is a plain JSON error.
+  await app.request("http://localhost/api/admin/ai", jsonReq("PUT", { dailyLimit: 4 }), env);
+  const capped = await app.request(`http://localhost/api/sites/${site.id}/assistant?stream=1`, jsonReq("POST", { message: "再改", context: {} }), env);
+  assert.equal(capped.status, 429);
+  assert.match(capped.headers.get("Content-Type"), /json/);
 });

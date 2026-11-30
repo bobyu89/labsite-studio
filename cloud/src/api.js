@@ -40,6 +40,7 @@ import { grantBuild, buildState, useBuildAi, finishBuild, cancelBuild, buildInvi
 import { aiProfileImport, aiFindTeacher, aiThemes, aiAssist, aiDescribePhoto, aiQuickNews, aiSitePlan, aiHealth, aiUsage, aiConfig, aiEnabledFor, aiAdminView, saveAiSettings, removeAiKey, testAiKey, usableModels } from "./ai.js";
 import { saveProviderKey, listProviderModels, providerKeys } from "./providers.js";
 import { modelName } from "../../src/site/aiModels.js";
+import { FEATURE_POINTS, assistPoints } from "../../src/site/aiPoints.js";
 import {
   RepoError,
   isAdmin,
@@ -379,13 +380,13 @@ export function createApp({ fetchImpl = (...a) => fetch(...a) } = {}) {
     return config.key;
   };
   // Admins, and teachers invited to build their own site (a few AI requests each).
-  const wizardAccess = async (c, next) => {
+  const wizardAccess = (points) => async (c, next) => {
     const user = c.get("user");
     if (!user.admin) {
       if (!(await buildState(c.env, user.email))) return c.json({ error: "只有管理者，或收到「建立網站」邀請的老師可以使用精靈。" }, 403);
-      // The key is checked first, so a missing key does not use up a request.
+      // The key is checked first, so a missing key does not use up points.
       await wizardKey(c);
-      await useBuildAi(c.env, user.email);
+      await useBuildAi(c.env, user.email, points);
     }
     await next();
   };
@@ -397,10 +398,10 @@ export function createApp({ fetchImpl = (...a) => fetch(...a) } = {}) {
     const body = await c.req.json().catch(() => ({}));
     return c.json({ themes: await aiThemes(c.env, body.description, fetchImpl, await wizardKey(c)) });
   };
-  app.post("/api/wizard/plan", wizardAccess, plan);
-  app.post("/api/wizard/themes", wizardAccess, themes);
-  app.post("/api/admin/wizard/plan", wizardAccess, plan);
-  app.post("/api/admin/wizard/themes", wizardAccess, themes);
+  app.post("/api/wizard/plan", wizardAccess(FEATURE_POINTS.ai_plan), plan);
+  app.post("/api/wizard/themes", wizardAccess(FEATURE_POINTS.ai_wizard_theme), themes);
+  app.post("/api/admin/wizard/plan", wizardAccess(FEATURE_POINTS.ai_plan), plan);
+  app.post("/api/admin/wizard/themes", wizardAccess(FEATURE_POINTS.ai_wizard_theme), themes);
 
   /* --------------------------------------------------------- sites */
   app.post("/api/sites", async (c) => {
@@ -596,8 +597,8 @@ export function createApp({ fetchImpl = (...a) => fetch(...a) } = {}) {
     if (!aiEnabledFor(config, site.id)) throw new RepoError(403, "管理者沒有為這個網站開啟 AI 功能。");
     const used = await aiUsage(c.env, site.id);
     if (used >= config.dailyLimit)
-      throw new RepoError(429, `這個網站今天的 AI 次數用完了（${used} 次），明天自動恢復。其他功能照常使用。`);
-    return { site, config, remaining: config.dailyLimit - used - 1 };
+      throw new RepoError(429, `這個網站今天的 AI 點數用完了（已用 ${used} 點，每天 ${config.dailyLimit} 點），明天自動恢復。其他功能照常使用。`);
+    return { site, config, remaining: config.dailyLimit - used };
   };
 
   // One sentence in, three contrast-checked themes out.
@@ -605,8 +606,8 @@ export function createApp({ fetchImpl = (...a) => fetch(...a) } = {}) {
     const { site, config, remaining } = await aiGate(c);
     const body = await c.req.json().catch(() => ({}));
     const themes = await aiThemes(c.env, body.description, fetchImpl, config.key);
-    await logEvent(c.env, site.id, "ai_theme", null, c.get("user").email, String(body.description || "").slice(0, 300));
-    return c.json({ themes, remaining });
+    await logEvent(c.env, site.id, "ai_theme", null, c.get("user").email, String(body.description || "").slice(0, 300), undefined, FEATURE_POINTS.ai_theme);
+    return c.json({ themes, remaining: Math.max(0, remaining - FEATURE_POINTS.ai_theme) });
   });
 
   // The editing assistant: proposals only; the editor applies what the teacher accepts.
@@ -614,10 +615,33 @@ export function createApp({ fetchImpl = (...a) => fetch(...a) } = {}) {
     const { site, config, remaining } = await aiGate(c);
     const body = await c.req.json().catch(() => ({}));
     const models = usableModels(config);
-    const result = await aiAssist(c.env, body, fetchImpl, config.key, Date.now(), await labText(c.env, site), models, config.providerKeys);
-    result.modelName = modelName(result.model, models);
-    await logEvent(c.env, site.id, "ai_assist", null, c.get("user").email, `〔${result.modelName}〕` + (body.command ? "[" + String(body.command).slice(0, 20) + "] " : "") + String(body.message || "").slice(0, 300));
-    return c.json({ ...result, remaining });
+    const lab = await labText(c.env, site);
+    const email = c.get("user").email;
+    const run = async (onText) => {
+      const result = await aiAssist(c.env, body, fetchImpl, config.key, Date.now(), lab, models, config.providerKeys, onText);
+      result.modelName = modelName(result.model, models);
+      result.points = assistPoints(result.model, models);
+      await logEvent(c.env, site.id, "ai_assist", null, email, `〔${result.modelName}〕` + (body.command ? "[" + String(body.command).slice(0, 20) + "] " : "") + String(body.message || "").slice(0, 300), undefined, result.points);
+      return { ...result, remaining: Math.max(0, remaining - result.points) };
+    };
+    if (c.req.query("stream") !== "1") return c.json(await run(null));
+    // 邊寫邊顯示: JSON lines — { type: "text", text } as Claude writes, then
+    // { type: "done", result } (or { type: "error", status, error }).
+    const { readable, writable } = new TransformStream();
+    const writer = writable.getWriter();
+    const send = (ev) => writer.write(utf8enc.encode(JSON.stringify(ev) + "\n"));
+    const work = (async () => {
+      try {
+        await send({ type: "done", result: await run((text) => send({ type: "text", text })) });
+      } catch (e) {
+        if (!(e instanceof RepoError)) console.error(e);
+        await send({ type: "error", status: e instanceof RepoError ? e.status : 500, error: e instanceof RepoError ? e.message : "伺服器發生錯誤：" + (e.message || e) });
+      } finally {
+        await writer.close().catch(() => {});
+      }
+    })();
+    later(c, work);
+    return new Response(readable, { headers: { "Content-Type": "application/x-ndjson; charset=utf-8", "Cache-Control": "no-store", "X-Accel-Buffering": "no" } });
   });
 
   // 請老師發布: someone who may not publish asks the site's teachers to look
@@ -808,8 +832,8 @@ export function createApp({ fetchImpl = (...a) => fetch(...a) } = {}) {
     const { site, config, remaining } = await aiGate(c);
     const body = await c.req.json().catch(() => ({}));
     const result = await aiHealth(c.env, { ...body, lab: site.name, profile: await labText(c.env, site) }, fetchImpl, config.key);
-    await logEvent(c.env, site.id, "ai_health", null, c.get("user").email, null);
-    return c.json({ ...result, remaining });
+    await logEvent(c.env, site.id, "ai_health", null, c.get("user").email, null, undefined, FEATURE_POINTS.ai_health);
+    return c.json({ ...result, remaining: Math.max(0, remaining - FEATURE_POINTS.ai_health) });
   });
 
   // 從我的資料帶入: a CV (PDF, or the text of a Word file) or an old website →
@@ -834,8 +858,8 @@ export function createApp({ fetchImpl = (...a) => fetch(...a) } = {}) {
       }
     } else source = { text: body.text, kind: "word" };
     const result = await aiProfileImport(c.env, source, fetchImpl, config.key, await labText(c.env, site));
-    await logEvent(c.env, site.id, "ai_import", null, c.get("user").email, body.url ? String(body.url).slice(0, 200) : body.pdf ? "PDF" : "Word");
-    return c.json({ ...result, pages, pdfs, remaining });
+    await logEvent(c.env, site.id, "ai_import", null, c.get("user").email, body.url ? String(body.url).slice(0, 200) : body.pdf ? "PDF" : "Word", undefined, FEATURE_POINTS.ai_import);
+    return c.json({ ...result, pages, pdfs, remaining: Math.max(0, remaining - FEATURE_POINTS.ai_import) });
   });
 
   // AI 上網找老師: name and school → candidate pages (web search). The teacher
@@ -844,8 +868,8 @@ export function createApp({ fetchImpl = (...a) => fetch(...a) } = {}) {
     const { site, config, remaining } = await aiGate(c);
     const body = await c.req.json().catch(() => ({}));
     const result = await aiFindTeacher(c.env, body, fetchImpl, config.key);
-    await logEvent(c.env, site.id, "ai_search", null, c.get("user").email, `${String(body.name || "").slice(0, 40)} / ${String(body.school || "").slice(0, 80)}（搜尋 ${result.searches} 次）`);
-    return c.json({ ...result, remaining });
+    await logEvent(c.env, site.id, "ai_search", null, c.get("user").email, `${String(body.name || "").slice(0, 40)} / ${String(body.school || "").slice(0, 80)}（搜尋 ${result.searches} 次）`, undefined, FEATURE_POINTS.ai_search);
+    return c.json({ ...result, remaining: Math.max(0, remaining - FEATURE_POINTS.ai_search) });
   });
 
   // 活動快報: a sentence (and a photo) → a news draft in both languages.
@@ -853,8 +877,8 @@ export function createApp({ fetchImpl = (...a) => fetch(...a) } = {}) {
     const { site, config, remaining } = await aiGate(c);
     const body = await c.req.json().catch(() => ({}));
     const result = await aiQuickNews(c.env, body, fetchImpl, config.key, await labText(c.env, site));
-    await logEvent(c.env, site.id, "ai_news", null, c.get("user").email, String(body.text || "").slice(0, 200));
-    return c.json({ ...result, remaining });
+    await logEvent(c.env, site.id, "ai_news", null, c.get("user").email, String(body.text || "").slice(0, 200), undefined, FEATURE_POINTS.ai_news);
+    return c.json({ ...result, remaining: Math.max(0, remaining - FEATURE_POINTS.ai_news) });
   });
 
   // 照片說明與替代文字 (vision): suggestions only.
@@ -862,8 +886,8 @@ export function createApp({ fetchImpl = (...a) => fetch(...a) } = {}) {
     const { site, config, remaining } = await aiGate(c);
     const body = await c.req.json().catch(() => ({}));
     const result = await aiDescribePhoto(c.env, body, fetchImpl, config.key, await labText(c.env, site));
-    await logEvent(c.env, site.id, "ai_photo", null, c.get("user").email, String(body.note || "").slice(0, 200));
-    return c.json({ ...result, remaining });
+    await logEvent(c.env, site.id, "ai_photo", null, c.get("user").email, String(body.note || "").slice(0, 200), undefined, FEATURE_POINTS.ai_photo);
+    return c.json({ ...result, remaining: Math.max(0, remaining - FEATURE_POINTS.ai_photo) });
   });
 
   app.get("/api/sites/:id/export", async (c) => {

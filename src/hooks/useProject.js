@@ -1709,9 +1709,10 @@ export function useProject(notify) {
     const image = photo ? await toAiImage(photo).catch(() => null) : null;
     return cloudCalls.quickNews(project.source.site.id, { text, date, ...(image || {}) });
   }
-  const askAssistant = (body) => {
+  // onText: the answer as it is written (邊寫邊顯示).
+  const askAssistant = (body, onText) => {
     if (!aiAvailable) throw new Error("這個網站沒有開啟 AI 助手。");
-    return cloudCalls.assistant(project.source.site.id, body);
+    return cloudCalls.assistant(project.source.site.id, body, onText);
   };
   async function generateAiThemes(description) {
     if (!aiAvailable) throw new Error("這個網站沒有開啟 AI 外觀。");

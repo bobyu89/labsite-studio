@@ -142,6 +142,9 @@ td .n { color: var(--muted); }
 .ai-math { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
 .ai-math div { padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
 .ai-math strong { display: block; font-size: 1.1rem; }
+.points-wrap { margin-top: 12px; }
+table.points { min-width: 0; }
+table.points td { text-align: right; white-space: nowrap; width: 8em; }
 .ai-math .count { font-family: var(--font-mono); color: var(--accent); font-weight: 600; }
 details { border-bottom: 1px solid var(--line); padding: 12px 0; }
 summary { cursor: pointer; font-weight: 700; }
@@ -191,7 +194,7 @@ footer { margin-top: 56px; color: var(--muted); font-size: 0.9rem; }
       <ul>
         <li>1 個網站，平台提供網址</li>
         <li>成員 3 人</li>
-        <li>AI 每月 20 次<span class="muted">（Claude Sonnet、Haiku）</span></li>
+        <li>AI 每月 40 點<span class="muted">（Claude Sonnet、Haiku）</span></li>
         <li>建立網站精靈、從我的資料帶入<span class="muted">（建站時各一次）</span></li>
         <li>自動保存、舊版本還原、發布前檢查</li>
         <li>論文匯入、APA 匯出、QR Code</li>
@@ -209,7 +212,7 @@ footer { margin-top: 56px; color: var(--muted); font-size: 0.9rem; }
       <p class="inherit">免費版全部，再加上：</p>
       <ul>
         <li>成員 15 人，學生修改、老師核准</li>
-        <li>AI 每月 150 次<span class="muted">（Claude 全系列、GPT、Gemini、自動）</span></li>
+        <li>AI 每月 300 點<span class="muted">（Claude Opus、Sonnet、Haiku，GPT、Gemini，自動）</span></li>
         <li>AI 助手 12 個設計規範指令、一鍵修正</li>
         <li>上網找老師資料、整站讀取舊網站</li>
         <li>每月網站體檢、造訪統計</li>
@@ -231,7 +234,7 @@ footer { margin-top: 56px; color: var(--muted); font-size: 0.9rem; }
       <ul>
         <li>3 個網站<span class="muted">（例如研究室、計畫、研討會）</span></li>
         <li>成員 50 人</li>
-        <li>AI 每月 500 次，每天上限提高到 60 次</li>
+        <li>AI 每月 1,000 點，每個網站每天上限提高到 240 點</li>
         <li>可以用 Claude Fable 5.2</li>
         <li>建站精靈不限次數</li>
         <li>優先客服：1 個工作天內回覆</li>
@@ -248,15 +251,26 @@ footer { margin-top: 56px; color: var(--muted); font-size: 0.9rem; }
     <span class="cta" aria-disabled="true" style="margin:0">請洽平台管理者</span>
   </div>
 
-  <h2 class="section">AI 次數怎麼算</h2>
-  <p class="section-lead">在 AI 助手裡選哪個模型，扣的次數不同；選「自動」時，依實際用到的模型計算。每月 1 日重新計算，沒用完的不累積。</p>
+  <h2 class="section">AI 點數怎麼算</h2>
+  <p class="section-lead">AI 用量以點數計算：模型越強、功能越重，用的點數越多。選「自動」時，依實際用到的模型計算。每月 1 日重新計算，沒用完的不累積。</p>
   <div class="ai-math">
-    <div><strong>Claude Fable 5.2</strong><span class="count">每次算 4 次</span><p class="muted">最強，整頁改寫、長篇翻譯。只有 MAX 可用。</p></div>
-    <div><strong>Claude Opus 5.5</strong><span class="count">每次算 2 次</span><p class="muted">改寫、整段新內容、翻譯。</p></div>
-    <div><strong>Claude Sonnet 5.5</strong><span class="count">每次算 1 次</span><p class="muted">日常修改夠用。GPT、Gemini 依價位算 1 或 2 次。</p></div>
-    <div><strong>Claude Haiku 5.5</strong><span class="count">每次算 1 次</span><p class="muted">錯字、潤飾、格式這類簡單的事。</p></div>
+    <div><strong>Claude Haiku 5.5</strong><span class="count">每次 1 點</span><p class="muted">錯字、標點、日期格式這類小修改。</p></div>
+    <div><strong>Claude Sonnet 5.5</strong><span class="count">每次 2 點</span><p class="muted">日常修改：換個說法、加一則消息。</p></div>
+    <div><strong>Claude Opus 5.5</strong><span class="count">每次 4 點</span><p class="muted">寫新內容、重寫研究主題、中英翻譯。</p></div>
+    <div><strong>Claude Fable 5.2</strong><span class="count">每次 8 點</span><p class="muted">整頁改寫、長篇翻譯。只有 MAX 可用。</p></div>
   </div>
-  <p class="muted">例：PRO 每月 150 次，全部用 Claude Opus 5.5 可以問 75 次；全部用 Claude Sonnet 5.5 可以問 150 次。建立網站時的精靈與資料帶入另外計算，不扣每月次數。</p>
+  <div class="table-wrap points-wrap">
+    <table class="points">
+      <tbody>
+        <tr><th scope="row">GPT、Gemini（依管理者設定的等級：快速／一般／強）</th><td>1／2／4 點</td></tr>
+        <tr><th scope="row">活動快報、照片說明與替代文字</th><td>1 點</td></tr>
+        <tr><th scope="row">AI 配色、網站體檢</th><td>2 點</td></tr>
+        <tr><th scope="row">從我的資料帶入（履歷、舊網站）</th><td>10 點</td></tr>
+        <tr><th scope="row">AI 上網找老師</th><td>15 點</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="muted">例：PRO 每月 300 點，大約是用 Claude Opus 5.5 問 75 次，或用 Claude Sonnet 5.5 問 150 次。受邀建立網站時，精靈另有 120 點，不扣每月點數。</p>
 
   <h2 class="section">完整比較</h2>
   <p class="section-lead">✓ 表示包含；「即將推出」的功能上線後自動加入。</p>
@@ -275,11 +289,11 @@ footer { margin-top: 56px; color: var(--muted); font-size: 0.9rem; }
         <tr><th scope="row">頁尾「Made with LabSite」</th><td>顯示</td><td>可移除</td><td>可移除</td></tr>
         <tr><th scope="row">自訂網域（即將推出）</th><td><span class="n">—</span></td><td>1 個</td><td>每個網站</td></tr>
         <tr class="group"><th scope="rowgroup" colspan="4">AI</th></tr>
-        <tr><th scope="row">AI 助手每月次數</th><td>20</td><td>150</td><td>500</td></tr>
+        <tr><th scope="row">AI 點數（每月）</th><td>40</td><td>300</td><td>1,000</td></tr>
         <tr><th scope="row">可用模型</th><td>Claude Sonnet、Haiku</td><td>Claude Opus、Sonnet、Haiku，GPT、Gemini，自動</td><td>PRO 全部，加上 Claude Fable 5.2</td></tr>
-        <tr><th scope="row">每個網站每天上限</th><td>5</td><td>20</td><td>60</td></tr>
+        <tr><th scope="row">每個網站每天上限</th><td>20 點</td><td>80 點</td><td>240 點</td></tr>
         <tr><th scope="row">設計規範指令、一鍵修正</th><td><span class="n">—</span></td><td><span class="y">✓</span></td><td><span class="y">✓</span></td></tr>
-        <tr><th scope="row">活動快報、照片說明、中英翻譯</th><td><span class="y">✓</span><span class="muted">（扣次數）</span></td><td><span class="y">✓</span></td><td><span class="y">✓</span></td></tr>
+        <tr><th scope="row">活動快報、照片說明、中英翻譯</th><td><span class="y">✓</span><span class="muted">（扣點數）</span></td><td><span class="y">✓</span></td><td><span class="y">✓</span></td></tr>
         <tr><th scope="row">建立網站精靈</th><td>建站時一次</td><td>建站時一次</td><td>不限</td></tr>
         <tr><th scope="row">從我的資料帶入（履歷、舊網站）</th><td>建站時一次</td><td><span class="y">✓</span></td><td><span class="y">✓</span></td></tr>
         <tr><th scope="row">上網找老師資料、整站讀取</th><td><span class="n">—</span></td><td><span class="y">✓</span></td><td><span class="y">✓</span></td></tr>
@@ -306,10 +320,10 @@ footer { margin-top: 56px; color: var(--muted); font-size: 0.9rem; }
   </details>
   <details>
     <summary>方案到期或改回免費版，網站會不見嗎？</summary>
-    <p>不會。網站照常公開，內容和舊版本都保留，只是回到免費版的限制，例如 AI 次數和成員人數。隨時都可以下載整個網站。</p>
+    <p>不會。網站照常公開，內容和舊版本都保留，只是回到免費版的限制，例如 AI 點數和成員人數。隨時都可以下載整個網站。</p>
   </details>
   <details>
-    <summary>AI 次數用完了怎麼辦？</summary>
+    <summary>AI 點數用完了怎麼辦？</summary>
     <p>每月 1 日自動恢復。在那之前，編輯、發布和其他不用 AI 的功能都照常使用；常常不夠用的話，可以改用省錢模型或升級方案。</p>
   </details>
   <details>

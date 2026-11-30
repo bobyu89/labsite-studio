@@ -9376,3 +9376,59 @@ button.pi-source:hover:not(:disabled) {
   color: #b45309;
   font-weight: 500;
 }
+
+/* 平台設定: AI 點數表 */
+.point-table {
+  grid-column: 1 / -1;
+  font-size: 13px;
+}
+.point-table summary {
+  cursor: pointer;
+  color: var(--accent);
+}
+.point-table table {
+  margin-top: 6px;
+  border-collapse: collapse;
+}
+.point-table th,
+.point-table td {
+  padding: 3px 12px 3px 0;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  font-weight: 400;
+}
+.point-table td {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 建立網站精靈: resumed draft */
+.wizard-card.with-note {
+  grid-template-rows: auto auto minmax(0, 1fr);
+}
+.wizard-resumed {
+  margin: 8px 20px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  align-items: center;
+}
+.wizard-resumed span {
+  flex: 1;
+}
+.ai-live p:first-child::after {
+  content: "▍";
+  margin-left: 1px;
+  color: var(--accent);
+  animation: ai-caret 1s steps(2, start) infinite;
+}
+@keyframes ai-caret {
+  to {
+    visibility: hidden;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ai-live p:first-child::after {
+    animation: none;
+  }
+}
