@@ -207,6 +207,7 @@ function SiteCard({ p, site, admin }) {
             )}
           </p>
           <PlanLine plan={site.plan} />
+          {site.papers > 0 && <p className="site-health">ORCID 有 {site.papers} 篇新論文還沒放上網站，打開「修改」就能加入。</p>}
           {site.health && (
             <p className={"site-health" + (site.health.score >= 85 ? " good" : site.health.score >= 60 ? " ok" : "")}>
               體檢 {site.health.score} 分（{new Intl.DateTimeFormat("zh-TW", { month: "numeric", day: "numeric" }).format(site.health.at)}）

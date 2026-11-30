@@ -37,9 +37,10 @@ import { enc as utf8enc, dec as utf8dec } from "./bytes.js";
 import { adminOverview } from "./overview.js";
 import { crawlSite } from "./webText.js";
 import { grantBuild, buildState, useBuildAi, finishBuild, cancelBuild, buildInvites } from "./build.js";
-import { aiProfileImport, aiFindTeacher, aiThemes, aiAssist, aiDescribePhoto, aiQuickNews, aiSitePlan, aiHealth, aiUsage, aiConfig, aiEnabledFor, aiAdminView, saveAiSettings, removeAiKey, testAiKey, usableModels, aiMonthUsage, aiMonthBySite } from "./ai.js";
+import { aiProfileImport, aiFindTeacher, aiThemes, aiAssist, aiDescribePhoto, aiQuickNews, aiSitePlan, aiHealth, aiUsage, aiConfig, aiEnabledFor, aiAdminView, saveAiSettings, removeAiKey, testAiKey, usableModels, aiMonthUsage, aiMonthBySite, pointsLeft } from "./ai.js";
 import { saveProviderKey, listProviderModels, providerKeys } from "./providers.js";
 import { aiSocialPost, aiReportSummary } from "./aiExtras.js";
+import { papersView, checkPapers, dismissPapers, checkAllPapers } from "./papers.js";
 import { modelName } from "../../src/site/aiModels.js";
 import { FEATURE_POINTS, assistPoints } from "../../src/site/aiPoints.js";
 import { planRecords, resolvePlan, sitePlan, setPlan, joinPlan } from "./plans.js";
@@ -292,7 +293,7 @@ export function createApp({ fetchImpl = (...a) => fetch(...a) } = {}) {
       // A teacher of a Max site with room left may build another site with the wizard.
       canCreate: user.admin ? null : slotFor(sites, records),
       sites: await (async () => {
-        const keys = sites.flatMap((s) => ["review:" + s.id, "schedule:" + s.id, "health:" + s.id]);
+        const keys = sites.flatMap((s) => ["review:" + s.id, "schedule:" + s.id, "health:" + s.id, "papers:" + s.id]);
         const extra = keys.length ? await getSettings(c.env, keys) : {};
         return sites.map((s) => ({
           ...withPlan(siteView(c.env, s), plans.get(s.id), monthOf(plans.get(s.id))),
@@ -302,6 +303,8 @@ export function createApp({ fetchImpl = (...a) => fetch(...a) } = {}) {
           review: JSON.parse(extra["review:" + s.id] || "null"),
           schedule: JSON.parse(extra["schedule:" + s.id] || "null"),
           health: JSON.parse(extra["health:" + s.id] || "null"),
+          // 新論文自動上架: papers on ORCID that are not on the site yet.
+          papers: plans.get(s.id).features.includes("papers") ? (JSON.parse(extra["papers:" + s.id] || "null")?.items || []).length : 0,
         }));
       })(),
     });
@@ -682,21 +685,6 @@ export function createApp({ fetchImpl = (...a) => fetch(...a) } = {}) {
     if (!aiEnabledFor(config, site.id)) throw new RepoError(403, "管理者沒有為這個網站開啟 AI 功能。");
     return { site, config, ...(await pointsLeft(c.env, site, config, await planFor(c))) };
   };
-  // Points this site may still use: the day's (per site) and the month's (per plan).
-  const pointsLeft = async (env, site, config, plan) => {
-    const daily = plan.dailyPoints ?? config.dailyLimit;
-    const used = await aiUsage(env, site.id);
-    if (used >= daily)
-      throw new RepoError(429, `這個網站今天的 AI 點數用完了（已用 ${used} 點，每天 ${daily} 點），明天自動恢復。其他功能照常使用。`);
-    let remaining = daily - used;
-    if (plan.monthlyPoints != null) {
-      const month = await aiMonthUsage(env, plan.group);
-      if (month >= plan.monthlyPoints)
-        throw new RepoError(429, `這個月的 AI 點數用完了（${plan.name}每月 ${plan.monthlyPoints} 點，已用 ${month} 點），下個月 1 日恢復。其他功能照常使用；需要更多點數可以升級方案。`, { upgrade: "points" });
-      remaining = Math.min(remaining, plan.monthlyPoints - month);
-    }
-    return { plan, remaining };
-  };
 
   // One sentence in, three contrast-checked themes out.
   app.post("/api/sites/:id/ai-theme", async (c) => {
@@ -973,6 +961,21 @@ export function createApp({ fetchImpl = (...a) => fetch(...a) } = {}) {
   });
 
   // 活動快報: a sentence (and a photo) → a news draft in both languages.
+  // 新論文自動上架: what the weekly check found; look now; done with these.
+  app.get("/api/sites/:id/papers", async (c) => c.json(hasFeature(await planFor(c), "papers") ? await papersView(c.env, c.get("site").id) : { orcid: null, checkedAt: null, items: [] }));
+  app.post("/api/sites/:id/papers/check", needFeature("papers"), async (c) => {
+    const site = c.get("site");
+    const before = await papersView(c.env, site.id);
+    if (before.checkedAt && Date.now() - before.checkedAt < 60_000) return c.json(before);
+    const r = await checkPapers(c.env, site, await planFor(c), fetchImpl);
+    if (!r) throw new RepoError(400, "這個網站還沒有記住 ORCID。請先到「加論文 › 一次匯入多篇 › ORCID」貼上 ORCID 並勾「記住這個 ORCID」。");
+    return c.json(r);
+  });
+  app.post("/api/sites/:id/papers/dismiss", async (c) => {
+    const body = await c.req.json().catch(() => ({}));
+    return c.json(await dismissPapers(c.env, c.get("site").id, body.keys));
+  });
+
   // 社群貼文: one news item → posts for Facebook, LinkedIn and Threads, and a headline for the picture.
   app.post("/api/sites/:id/social-post", needFeature("social"), async (c) => {
     const { site, config, remaining } = await aiGate(c);
@@ -1126,6 +1129,7 @@ export default {
             .catch(() => [])
             .then(() => moveSitesOffSheets(env).catch(() => []))
             .then(() => applyPatches(env).catch(() => []))
+            .then(() => checkAllPapers(env).catch(() => []))
             .then(() => backupAll(env)),
     ),
 };

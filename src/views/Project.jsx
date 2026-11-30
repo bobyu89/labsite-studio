@@ -69,6 +69,7 @@ import StartScreen, { startSkipped, countStartOpen } from "../components/StartSc
 import ProfileImport from "../components/ProfileImport";
 import SocialPost from "../components/SocialPost";
 import AnnualReport from "../components/AnnualReport";
+import NewPapers from "../components/NewPapers";
 import { FEATURES, planWith } from "../site/plans.js";
 import { PasswordDialog } from "../components/PasswordLogin";
 import Tour, { tourDone } from "../components/Tour";
@@ -228,6 +229,7 @@ export default function Project({ p, device, setDevice, setConfirm }) {
   const [importDone, setImportDone] = useState({});
   const [socialOpen, setSocialOpen] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
+  const [papersOpen, setPapersOpen] = useState(false);
   // Right after the 建立網站精靈: 從我的資料帶入 opens first, to fill the new site.
   const [importWelcome, setImportWelcome] = useState(false);
   const openedSite = p.project?.source.kind === "cloud" && p.project.source.writable ? p.project.source.site.id : null;
@@ -561,6 +563,7 @@ export default function Project({ p, device, setDevice, setConfirm }) {
   const gated = (f, fn) => go(() => (planHas(f) ? fn() : p.setError(`「${FEATURES[f]}」是 ${planWith(f)} 方案的功能，這個網站目前是${p.cloudSite.plan.name}。`)));
   const planTag = (f) => (planHas(f) ? "" : `（${planWith(f)}）`);
   const startTiles = [
+    isCloud && p.cloudSite?.papers > 0 && { id: "papers-new", icon: <BookOpen size={30} />, title: `ORCID 有 ${p.cloudSite.papers} 篇新論文`, text: "AI 寫好了消息草稿，看過再加入", run: go(() => setPapersOpen(true)), tone: "ai" },
     aiOn && { id: "import", icon: <FileArrowUp size={30} />, title: "從我的資料帶入", text: "履歷或舊網站，AI 整理好放進網站", run: go(() => setImportOpen(true)), tone: "ai" },
     { id: "health", icon: <Heartbeat size={30} />, title: "網站體檢", text: "看一遍全站，列出最該先處理的事", run: go(() => setHealth(true)), tone: "ai" },
     p.project?.source.writable && { id: "autofix", icon: <MagicWand size={30} />, title: "一鍵修正", text: "間距、標點、太大的照片，平台直接改", run: go(() => setFixOpen(true)) },
@@ -573,6 +576,7 @@ export default function Project({ p, device, setDevice, setConfirm }) {
     homePage && { id: "home", icon: <PencilSimpleLine size={30} />, title: "改首頁的文字", text: "研究室介紹、主視覺標題", run: go(() => enter("blocks", homePage)) },
     { id: "site", icon: <AddressBook size={30} />, title: "改電話、地址、Email", text: "研究室資料，全站一起更新", run: go(() => setTab("site")) },
     isCloud && aiOn && hasNews && p.news?.ok && { id: "social", icon: <ShareNetwork size={30} />, title: "社群貼文" + planTag("social"), text: "一則消息變成 Facebook、LinkedIn 貼文和配圖", run: gated("social", () => setSocialOpen(true)), tone: "ai" },
+    isCloud && publicationPages(p.pages).length > 0 && { id: "papers", icon: <BookOpen size={30} />, title: "新論文自動上架" + planTag("papers"), text: "每週看一次 ORCID，新論文附上消息草稿", run: gated("papers", () => setPapersOpen(true)), tone: "ai" },
     isCloud && { id: "report", icon: <FileText size={30} />, title: "年度成果報告" + planTag("report"), text: "一年的論文、消息、團隊整理成 Word", run: gated("report", () => setReportOpen(true)) },
     isCloud && !contributor && { id: "team", icon: <UserPlus size={30} />, title: "邀請學生、助理", text: "加入後由你核准發布", run: go(() => setTeamOpen(true)) },
     isCloud && { id: "lab", icon: <IdentificationCard size={30} />, title: "研究室檔案", text: "一句話介紹、語氣、用詞，AI 照這份寫", run: go(() => setLabOpen(true)), tone: "ai" },
@@ -824,6 +828,17 @@ export default function Project({ p, device, setDevice, setConfirm }) {
           }}
         />
       )}
+      {isCloud && (
+        <NewPapers
+          p={p}
+          open={papersOpen}
+          onClose={() => setPapersOpen(false)}
+          onPapers={(found) => {
+            setPapersOpen(false);
+            setBulkPub({ n: Date.now(), ...found });
+          }}
+        />
+      )}
       {isCloud && <SocialPost p={p} open={socialOpen} onClose={() => setSocialOpen(false)} />}
       {isCloud && <AnnualReport p={p} open={reportOpen} onClose={() => setReportOpen(false)} membersPage={membersPage} />}
       {isCloud && (
@@ -1017,7 +1032,7 @@ export default function Project({ p, device, setDevice, setConfirm }) {
               }}
             />
           )}
-          {isCloud && writable && <OrcidReminder key={orcidNonce} p={p} onOpen={(found) => setBulkPub({ n: Date.now(), ...found })} />}
+          {isCloud && writable && <OrcidReminder key={orcidNonce} p={p} onOpen={(found) => (p.cloudSite?.papers > 0 && planHas("papers") ? setPapersOpen(true) : setBulkPub({ n: Date.now(), ...found }))} />}
           {writable && quick.length > 0 && (
             <p className="tree-quick">
               <span>新增</span>

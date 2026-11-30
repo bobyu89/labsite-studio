@@ -90,3 +90,60 @@ test("年度成果報告: the year's papers, news and team; the AI summary is a 
   await setPlan("free");
   assert.equal((await ask({ year: 2026, publications: ["a"] })).status, 403);
 });
+
+test("新論文自動上架: the weekly check lists this and last year's papers that are not on the site, with news drafts", async () => {
+  const { checkAllPapers, PAPERS_EVERY } = await import("../cloud/src/papers.js");
+  const year = new Date(Date.now() + 8 * 3600 * 1000).getUTCFullYear();
+  const work = (title, y, doi, journal = "Journal of Advanced Nursing") => ({
+    "work-summary": [{ title: { title: { value: title } }, "publication-date": { year: { value: String(y) } }, "journal-title": { value: journal }, type: "journal-article", "external-ids": { "external-id": doi ? [{ "external-id-type": "doi", "external-id-value": doi }] : [] } }],
+  });
+  let orcidCalls = 0;
+  const sent = [];
+  const routes = [
+    [
+      "pub.orcid.org/v3.0/0000-0002-1825-0097/works",
+      () => {
+        orcidCalls++;
+        return { json: { group: [work("A new study of fall prevention in older adults", year, "10.1111/jan.11111"), work("Already on the site: caregiver support", year, "10.1111/jan.22222"), work("An old paper from long ago about nursing", year - 5, "10.1111/jan.33333"), work("Last year's paper on cognitive training outcomes", year - 1, "")] } };
+      },
+    ],
+    claude(sent, (body) => ({ items: [...body.messages[0].content.matchAll(/^(\d+)\. 題目/gm)].map((m) => ({ n: Number(m[1]), news: { zh: `本研究室論文 ${m[1]} 刊出。`, en: `Paper ${m[1]} is out.` } })) })),
+  ];
+  const { env, site, call, setPlan, fetchImpl } = await setup(routes, [file("index.html", "<h1>首頁</h1>"), file("publications.html", '<ol><li>Sung (2026). Caregiver support. <a href="https://doi.org/10.1111/JAN.22222">doi</a></li></ol>')]);
+
+  // No ORCID saved: nothing to check.
+  assert.deepEqual(await checkAllPapers(env, fetchImpl), []);
+  assert.equal((await call("POST", `/sites/${site.id}/papers/check`, {})).status, 400);
+  await call("PUT", `/sites/${site.id}/orcid`, { orcid: "0000-0002-1825-0097" });
+
+  // The hourly job: found two (this year's new one, last year's without a DOI), drafted news once, 2 points.
+  const done = await checkAllPapers(env, fetchImpl);
+  assert.deepEqual(done, [{ site: "sung", found: 2 }]);
+  let view = await (await call("GET", `/sites/${site.id}/papers`)).json();
+  assert.deepEqual(view.items.map((x) => [x.title.slice(0, 11), x.year, x.doi, x.news.zh]), [
+    ["A new study", year, "10.1111/jan.11111", "本研究室論文 1 刊出。"],
+    ["Last year's", year - 1, "", "本研究室論文 2 刊出。"],
+  ]);
+  assert.match(sent[0].messages[0].content, /1\. 題目：A new study[\s\S]*期刊：Journal of Advanced Nursing[\s\S]*2\. 題目：Last year/);
+  assert.match(sent[0].system, /Never state results/);
+  assert.deepEqual((await env.DB.prepare("SELECT points FROM events WHERE kind = 'ai_papers'").all()).results, [{ points: 2 }]);
+  assert.equal((await (await call("GET", "/me")).json()).sites[0].papers, 2, "the site list says how many");
+
+  // Not again within a week; then again, without paying for drafts it already has.
+  assert.deepEqual(await checkAllPapers(env, fetchImpl), []);
+  await checkAllPapers(env, fetchImpl, Date.now() + PAPERS_EVERY + 1000);
+  assert.deepEqual([orcidCalls, sent.length], [2, 1]);
+
+  // The teacher is done with one: it does not come back.
+  view = await (await call("POST", `/sites/${site.id}/papers/dismiss`, { keys: ["10.1111/jan.11111"] })).json();
+  assert.equal(view.items.length, 1);
+  await checkAllPapers(env, fetchImpl, Date.now() + 3 * PAPERS_EVERY);
+  assert.deepEqual((await (await call("GET", `/sites/${site.id}/papers`)).json()).items.map((x) => x.year), [year - 1]);
+
+  // 免費版: no check, nothing listed.
+  await setPlan("free");
+  assert.equal((await call("POST", `/sites/${site.id}/papers/check`, {})).status, 403);
+  assert.deepEqual((await (await call("GET", `/sites/${site.id}/papers`)).json()).items, []);
+  assert.deepEqual(await checkAllPapers(env, fetchImpl, Date.now() + 9 * PAPERS_EVERY), []);
+  assert.equal((await (await call("GET", "/me")).json()).sites[0].papers, 0);
+});

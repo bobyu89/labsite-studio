@@ -253,6 +253,23 @@ export async function aiMonthBySite(env, now = Date.now()) {
   return new Map(results.map((r) => [r.site_id, Number(r.n || 0)]));
 }
 
+// Points a site may still use: the day's (per site) and the month's (per plan).
+// Throws 429 when either is used up. plan: plans.js resolvePlan().
+export async function pointsLeft(env, site, config, plan) {
+  const daily = plan.dailyPoints ?? config.dailyLimit;
+  const used = await aiUsage(env, site.id);
+  if (used >= daily)
+    throw new RepoError(429, `這個網站今天的 AI 點數用完了（已用 ${used} 點，每天 ${daily} 點），明天自動恢復。其他功能照常使用。`);
+  let remaining = daily - used;
+  if (plan.monthlyPoints != null) {
+    const month = await aiMonthUsage(env, plan.group);
+    if (month >= plan.monthlyPoints)
+      throw new RepoError(429, `這個月的 AI 點數用完了（${plan.name}每月 ${plan.monthlyPoints} 點，已用 ${month} 點），下個月 1 日恢復。其他功能照常使用；需要更多點數可以升級方案。`, { upgrade: "points" });
+    remaining = Math.min(remaining, plan.monthlyPoints - month);
+  }
+  return { plan, remaining };
+}
+
 // AI 點數 used in the last 24 hours by one site (each request logged as an event).
 export async function aiUsage(env, siteId, now = Date.now()) {
   const row = await env.DB.prepare(`SELECT SUM(${POINTS_SQL}) AS n FROM events WHERE site_id = ? AND kind IN ${AI_KINDS} AND created_at > ?`)

@@ -9586,3 +9586,60 @@ button.pi-source:hover:not(:disabled) {
     grid-template-columns: 1fr;
   }
 }
+
+/* 新論文 */
+.papers {
+  display: grid;
+  gap: 12px;
+}
+.papers-status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  align-items: center;
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+.papers-item {
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.papers-item.is-off {
+  opacity: 0.6;
+}
+.papers-head {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+}
+.papers-head input {
+  margin-top: 6px;
+}
+.papers-head strong,
+.papers-head small {
+  display: block;
+}
+.papers-news {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.papers-news textarea {
+  width: 100%;
+  font: inherit;
+}
+.papers-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  align-items: center;
+}
+@media (max-width: 720px) {
+  .papers-news {
+    grid-template-columns: 1fr;
+  }
+}
