@@ -119,6 +119,7 @@ npm --prefix cloud run deploy
 | AI 上網找老師（v4.31） | `POST /api/sites/:id/find-teacher`：`aiFindTeacher` 用 `web_search_20260209`＋`web_fetch_20260209`（各限 6、5 次，處理 `pause_turn`），只保留搜尋／讀取結果裡出現過的網址（`seenUrls`、`readFindResult`），附原因與可信度；老師勾選後交給整站讀取；找到 ORCID 時論文走一次匯入；算一次 AI（`ai_search`） |
 | AI 助手選模型（v4.32） | `src/site/aiModels.js`：標準（Claude Opus 5.5）、省錢（Claude Sonnet 5.5）、最省（Claude Haiku 5.5）。管理者在「平台設定」勾選開放哪些與預設（D1 `settings` 的 `ai_assist_models`）；老師在助手視窗切換（記在瀏覽器 `labsite.ai.model`），`/api/sites/:id/assistant` 接 `model`，不在開放清單就用預設；最省不帶伺服器端 fallback。紀錄寫成「〔模型〕…」。其他 AI 功能固定用標準 |
 | 邀請老師自己建立網站（v4.33） | `cloud/src/build.js`：管理者 `POST /api/admin/build-invites` 產生登入連結並在 D1 `settings` 存 `build:<email>`（30 天、精靈 30 次 AI、一個網站）。受邀老師登入後 `/api/me` 帶 `build`，「我的網站」顯示兩步驟（設定密碼 → 精靈，`BuildInvite.jsx`）；`/api/wizard/plan|themes` 對受邀老師開放並計次，`POST /api/sites` 只接受 basic 模板加 `wizard`，建好後把老師加為成員（老師）並結束邀請。管理者可看狀態、取消（`GET/DELETE /api/admin/build-invites`） |
+| 方案與價格頁（v4.33，草稿） | `public/pricing.html`（`/pricing.html`，`noindex`，平台內沒有連結）：免費、PRO（NT$590／月，年繳 NT$5,900）、MAX（NT$1,490／月，年繳 NT$14,900）、系所方案；AI 次數標準模型算 2 次。只是頁面，尚未限制任何功能、沒有付款 |
 | 發布前檢查：無障礙與手機版（v4.25） | 缺 viewport（警示）、固定寬度超過 480px、缺 lang、h1 數量、標題層級跳過、沒有文字的連結、「點這裡」類連結、iframe 沒有 title |
 | 自動存草稿（v4.18，LabSite Cloud） | 停止輸入 20 秒後自動存成草稿，版本紀錄同一輪只留一筆；外觀的修改不自動保存。發布後可按「回到上一版」讓公開網站回到發布前的樣子 |
 | 並排預覽（v4.18） | 預覽可同時顯示電腦與手機尺寸（寬螢幕預設），兩邊都可以點選 |
