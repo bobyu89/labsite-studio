@@ -3,6 +3,10 @@
 // counter (countView: one number per site, day and page, no cookies).
 //   <slug>.<SITE_DOMAIN>/path   when SITE_DOMAIN is set and matches the host
 //   <host>/<slug>/path          otherwise (e.g. on workers.dev)
+import { sitePlan, siteIdForHost } from "./plans.js";
+import { visitorSettings, formHtml, askHtml, submitForm, answerVisitor } from "./visitors.js";
+import { hasFeature } from "../../src/site/plans.js";
+import { RepoError } from "./repo.js";
 import { getSite, loadTree, getCommit, blobStream } from "./repo.js";
 import { contentType, isHtml } from "./mime.js";
 
@@ -12,6 +16,26 @@ const notFound = (text = "找不到這個頁面。") =>
       `<h1>404</h1><p>${text}</p></body>`,
     { status: 404, headers: { "Content-Type": "text/html; charset=utf-8" } },
   );
+
+// A site's own domain (方案: Pro 起): the whole host is that site.
+// Only looked up for hosts that are not the platform's own.
+const PLATFORM_HOST = /(\.workers\.dev|^localhost|^127\.0\.0\.1|^\[::1\])$/;
+export async function hostRoute(url, env) {
+  const host = url.hostname.toLowerCase();
+  const domain = String(env.SITE_DOMAIN || "").toLowerCase();
+  if (PLATFORM_HOST.test(host) || (domain && (host === domain || host.endsWith("." + domain)))) return null;
+  const id = await siteIdForHost(env, host);
+  const site = id ? await getSite(env, id) : null;
+  return site ? { slug: site.slug, path: url.pathname.slice(1), prefix: "/" } : null;
+}
+
+// 免費版: a line at the foot of every page, added as the page is served, so
+// it goes away the moment the site's plan changes.
+const badge = (env) => {
+  const to = String(env.STUDIO_URL || "").trim();
+  const name = to ? `<a href="${to.replace(/"/g, "&quot;")}" rel="noopener" style="color:inherit;font-weight:600">LabSite</a>` : "<strong>LabSite</strong>";
+  return `<div data-labsite-badge style="padding:10px 16px;text-align:center;font:13px/1.6 system-ui,-apple-system,'Noto Sans TC',sans-serif;color:#555;background:#f6f6f5;border-top:1px solid #e2e2e0">Made with ${name}</div>`;
+};
 
 export function route(url, env) {
   const host = url.hostname.toLowerCase();
@@ -31,6 +55,7 @@ async function publishedTree(env, slug) {
   const commit = await getCommit(env, site.published_commit);
   const tree = await loadTree(env, commit.tree_id);
   tree.siteId = site.id;
+  tree.siteName = site.name;
   return tree;
 }
 
@@ -65,11 +90,69 @@ async function draftTree(env, slug, token, now = Date.now()) {
   return loadTree(env, commit.tree_id);
 }
 
-export async function serve(request, env, ctx) {
+// 招生報名表 and 訪客問答: the only POSTs this host takes, from the site's own pages.
+const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" } });
+async function visitorPost(request, env, url, r, fetchImpl) {
+  const origin = request.headers.get("Origin");
+  if (origin && origin !== url.origin) return json({ error: "拒絕來自其他網站的請求。" }, 403);
+  if (Number(request.headers.get("Content-Length") || 0) > 20_000) return json({ error: "內容太長。" }, 413);
+  const site = await getSite(env, r.slug);
+  if (!site || site.slug !== r.slug || !site.published_commit) return json({ error: "這個網站不存在或尚未發布。" }, 404);
+  let body;
+  try {
+    body = JSON.parse((await request.text()).slice(0, 20_000));
+  } catch {
+    return json({ error: "格式不正確。" }, 400);
+  }
+  try {
+    const plan = await sitePlan(env, site.id);
+    return json(r.path === "_form" ? await submitForm(env, site, plan, body) : await answerVisitor(env, site, plan, body, fetchImpl));
+  } catch (e) {
+    if (e instanceof RepoError) return json({ error: e.message }, e.status);
+    console.error(e);
+    return json({ error: "現在沒辦法處理，請稍後再試。" }, 500);
+  }
+}
+
+// What is added to a page as it is served: the 免費版 line, the form on its
+// page, the question window. → { html to put before </body>, form, tag for the ETag }
+async function pageExtras(env, siteId, siteName, path, prefix) {
+  const plan = await sitePlan(env, siteId);
+  const needs = hasFeature(plan, "forms") || hasFeature(plan, "ask");
+  const { form, ask } = needs ? await visitorSettings(env, siteId) : { form: { on: false }, ask: { on: false } };
+  const lang = path.startsWith("en/") ? "en" : "zh";
+  const zhPath = lang === "en" ? path.slice(3) : path;
+  const showForm = form.on && hasFeature(plan, "forms") && zhPath === form.page;
+  const showAsk = ask.on && hasFeature(plan, "ask");
+  if (!plan.badge && !showForm && !showAsk) return null;
+  const formPart = showForm ? formHtml({ settings: form, siteName, lang, prefix, page: path }) : "";
+  const tail = (showAsk ? askHtml({ settings: ask, lang, prefix }) : "") + (plan.badge ? badge(env) : "");
+  // The ETag changes with what is added and how it is worded.
+  const mark = (plan.badge ? "b" : "") + (showForm ? "f" + (form.title + form.intro).length : "") + (showAsk ? "a" + ask.greeting.length : "");
+  return { formPart, tail, mark };
+}
+// The form goes at the end of the page's main content; the rest before </body>.
+function addExtras(html, x) {
+  let out = html;
+  if (x.formPart) {
+    const at = out.search(/<\/main>(?![\s\S]*<\/main>)/i);
+    const foot = at < 0 ? out.search(/<footer[\s>]/i) : -1;
+    const where = at >= 0 ? at : foot >= 0 ? foot : out.search(/<\/body>/i);
+    out = where >= 0 ? out.slice(0, where) + x.formPart + out.slice(where) : out + x.formPart;
+  }
+  if (x.tail) out = /<\/body>/i.test(out) ? out.replace(/<\/body>/i, (b) => x.tail + b) : out + x.tail;
+  return out;
+}
+
+export async function serve(request, env, ctx, fetchImpl = fetch) {
+  const url = new URL(request.url);
+  if (request.method === "POST") {
+    const r = (await hostRoute(url, env)) || route(url, env);
+    if (r && !r.redirect && (r.path === "_form" || r.path === "_ask")) return visitorPost(request, env, url, r, fetchImpl);
+  }
   if (request.method !== "GET" && request.method !== "HEAD")
     return new Response("Method Not Allowed", { status: 405, headers: { Allow: "GET, HEAD" } });
-  const url = new URL(request.url);
-  const r = route(url, env);
+  const r = (await hostRoute(url, env)) || route(url, env);
   if (!r) return notFound("這裡沒有網站。");
   if (r.redirect) return Response.redirect(url.origin + r.redirect, 301);
 
@@ -120,6 +203,17 @@ export async function serve(request, env, ctx) {
   if (status === 200 && request.method === "GET" && isHtml(path) && !draft) {
     const counting = countView(env, tree.siteId, path, request);
     if (counting) ctx?.waitUntil ? ctx.waitUntil(counting) : await counting;
+  }
+  // Pages that get something added as they are served (the 免費版 line, the
+  // form, the question window): a different ETag, so a change shows at once.
+  const extras = isHtml(path) && !draft ? await pageExtras(env, tree.siteId, tree.siteName, path, r.prefix) : null;
+  if (extras) {
+    headers.ETag = `"${entry.hash}-${extras.mark}"`;
+    if (status === 200 && request.headers.get("If-None-Match") === headers.ETag) return new Response(null, { status: 304, headers });
+    if (request.method === "HEAD") return new Response(null, { status, headers });
+    const stream = await blobStream(env, entry.hash);
+    if (!stream) return new Response("內容遺失", { status: 500 });
+    return new Response(addExtras(await new Response(stream).text(), extras), { status, headers });
   }
   if (status === 200 && request.headers.get("If-None-Match") === etag) return new Response(null, { status: 304, headers });
   const body = request.method === "HEAD" ? null : await blobStream(env, entry.hash);

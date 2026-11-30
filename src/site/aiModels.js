@@ -31,8 +31,8 @@ export const AUTO = "auto";
 export const DEFAULT_MODEL = "claude-opus-5-5";
 // Names the first version stored (標準／省錢／最省).
 const LEGACY = { opus: "claude-opus-5-5", sonnet: "claude-sonnet-5-5", haiku: "claude-haiku-5-5" };
-const TIERS = { 1: "快速", 2: "一般", 3: "強" };
-const TIER_USE = { 1: "適合錯字、格式這類小修改", 2: "適合日常修改", 3: "適合改寫、寫新內容和翻譯" };
+const TIERS = { 1: "快速", 2: "一般", 3: "強", 4: "最強" };
+const TIER_USE = { 1: "適合錯字、格式這類小修改", 2: "適合日常修改", 3: "適合改寫、寫新內容和翻譯", 4: "適合整頁改寫、長篇翻譯；回應比較慢" };
 export const TIER_NAMES = TIERS;
 
 const ID_RE = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,79}$/;
@@ -44,7 +44,7 @@ export function cleanCustom(raw) {
   const provider = String(raw.provider || "");
   const id = String(raw.id || "").trim();
   if (!EXTRA_PROVIDERS.includes(provider) || !ID_RE.test(id)) return null;
-  const tier = [1, 2, 3].includes(Number(raw.tier)) ? Number(raw.tier) : 2;
+  const tier = [1, 2, 3, 4].includes(Number(raw.tier)) ? Number(raw.tier) : 2;
   const name = String(raw.name || "").replace(/\s+/g, " ").trim().slice(0, 40) || id;
   return { provider, id, name, tier };
 }

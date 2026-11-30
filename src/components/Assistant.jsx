@@ -224,7 +224,9 @@ export default function Assistant({ p, selected, sectionCount = 0, open, onOpen,
 
   const [blankWarn, setBlankWarn] = useState(false);
   // 模型: what the admin allows (平台設定); the teacher's pick is remembered in this browser.
-  const choice = cleanModelChoice(p.cloud?.me?.aiModels);
+  // The models this site's plan includes (方案), within what the admin allows.
+  const choice = cleanModelChoice(p.cloudSite?.aiModels ?? p.cloud?.me?.aiModels);
+  const canCommand = p.cloudSite?.plan ? p.cloudSite.plan.features.includes("commands") : true;
   const [modelPick, setModelPick] = useState(() => {
     try {
       return localStorage.getItem("labsite.ai.model") || "";
@@ -462,27 +464,31 @@ export default function Assistant({ p, selected, sectionCount = 0, open, onOpen,
         <span ref={end} />
       </div>
       <div className="ai-foot">
-        <details className="ai-commands" open={commandsOpen} onToggle={(e) => setCommandsOpen(e.currentTarget.open)}>
-          <summary>設計規範指令</summary>
-          <div className="ai-command-grid">
-            {COMMANDS.map((c) => (
-              <button
-                type="button"
-                key={c.id}
-                disabled={busy || (c.local && !onAudit)}
-                title={`${c.does}${c.dont ? "（" + c.dont + "）" : ""}`}
-                onClick={() => {
-                  if (c.local) return onAudit?.();
-                  send(text, c.id);
-                }}
-              >
-                <strong>{c.name}</strong>
-                <span>{c.does}</span>
-              </button>
-            ))}
-          </div>
-          <p className="small-note">按一個指令，助手就照設計規範看這一頁；輸入框裡寫的字會一起送出當補充。</p>
-        </details>
+        {canCommand ? (
+          <details className="ai-commands" open={commandsOpen} onToggle={(e) => setCommandsOpen(e.currentTarget.open)}>
+            <summary>設計規範指令</summary>
+            <div className="ai-command-grid">
+              {COMMANDS.map((c) => (
+                <button
+                  type="button"
+                  key={c.id}
+                  disabled={busy || (c.local && !onAudit)}
+                  title={`${c.does}${c.dont ? "（" + c.dont + "）" : ""}`}
+                  onClick={() => {
+                    if (c.local) return onAudit?.();
+                    send(text, c.id);
+                  }}
+                >
+                  <strong>{c.name}</strong>
+                  <span>{c.does}</span>
+                </button>
+              ))}
+            </div>
+            <p className="small-note">按一個指令，助手就照設計規範看這一頁；輸入框裡寫的字會一起送出當補充。</p>
+          </details>
+        ) : (
+          <p className="small-note ai-locked">「設計規範指令」是 Pro 方案的功能。直接用文字告訴助手想怎麼改，一樣可以。</p>
+        )}
         {choice.allowed.length > 1 && (
           <div className="ai-model">
             <label>
