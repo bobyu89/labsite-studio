@@ -8,6 +8,7 @@ import { Button } from "@radix-ui/themes";
 import { WarningCircle, CaretLeft } from "@phosphor-icons/react";
 import BackupSettings from "./BackupSettings";
 import ModelSettings from "./ModelSettings";
+import { POINT_TABLE } from "../site/aiPoints.js";
 
 export default function AiSettings({ p, onBack, setConfirm }) {
   const [view, setView] = useState(null);
@@ -64,7 +65,7 @@ export default function AiSettings({ p, onBack, setConfirm }) {
   const saveLimit = () =>
     run(async () => {
       show(await p.cloudCalls.saveAiSettings({ dailyLimit: Number(limit) }));
-      setNote({ ok: true, text: "已更新每天的次數。" });
+      setNote({ ok: true, text: "已更新每天的 AI 點數。" });
     });
   const toggle = (id, enabled) =>
     run(async () => {
@@ -162,13 +163,26 @@ export default function AiSettings({ p, onBack, setConfirm }) {
             </section>
             <section className="settings-split">
               <label className="field">
-                <span>每個網站每天最多用幾次</span>
-                <input type="number" min="1" max="500" value={limit} onChange={(e) => setLimit(e.target.value)} />
+                <span>每個網站每天的 AI 點數</span>
+                <input type="number" min="1" max="5000" value={limit} onChange={(e) => setLimit(e.target.value)} />
               </label>
               <Button variant="surface" color="gray" disabled={busy || String(view.dailyLimit) === limit.trim() || !limit.trim()} onClick={saveLimit}>
                 更新
               </Button>
-              <p className="small-note">用完會顯示「今天的 AI 次數用完了」，隔天自動恢復。用來避免費用超出預期。</p>
+              <p className="small-note">AI 用量以點數計算，1 點大約是台幣 1 元的 AI 費用；強的模型和比較重的功能用的點數多。用完會顯示「今天的 AI 點數用完了」，隔天自動恢復。</p>
+              <details className="point-table">
+                <summary>每個功能用幾點</summary>
+                <table>
+                  <tbody>
+                    {POINT_TABLE.map(([what, n]) => (
+                      <tr key={what}>
+                        <th scope="row">{what}</th>
+                        <td>{n} 點</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </details>
             </section>
             {view.models && <ModelSettings p={p} view={view} show={show} />}
             <section>
@@ -178,12 +192,12 @@ export default function AiSettings({ p, onBack, setConfirm }) {
                 <label key={s.id} className="settings-check">
                   <input type="checkbox" checked={s.enabled} disabled={busy} onChange={(e) => toggle(s.id, e.target.checked)} />
                   <span>{s.name}</span>
-                  <span className="muted">今天用了 {s.today} 次</span>
+                  <span className="muted">今天用了 {s.today} 點</span>
                 </label>
               ))}
             </section>
             <section className="settings-foot">
-              <span>這個月已使用 {view.month} 次</span>
+              <span>這個月已使用 {view.month} 點</span>
               {view.configured && !fromEnv && (
                 <Button variant="surface" color="red" disabled={busy} onClick={remove}>
                   移除金鑰並關閉 AI 助手

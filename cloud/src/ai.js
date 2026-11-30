@@ -12,32 +12,38 @@ import { designBrief, commandById, registerOf } from "../../src/site/design.js";
 import { STYLE_PACKS, PACK_IDS } from "../../src/site/stylePacks.js";
 import { modelCatalog, cleanModelChoice, pickModel, DEFAULT_MODEL } from "../../src/site/aiModels.js";
 import { providerJson, providerKeys, providerView } from "./providers.js";
+import { DAILY_POINTS, LEGACY_POINTS } from "../../src/site/aiPoints.js";
 
 const BLOCK_IDS = BLOCK_CATALOG.filter((b) => !b.image).map((b) => b.id);
 
 export const AI_MODEL = "claude-opus-5-5";
-export const AI_DAILY_LIMIT = 20;
+export const AI_DAILY_LIMIT = DAILY_POINTS; // AI 點數 per site per day
 const AI_KINDS = "('ai_theme', 'ai_assist', 'ai_photo', 'ai_news', 'ai_health', 'ai_import', 'ai_search')";
+// Points of one event: what it recorded, or its feature's usual weight for rows from before points.
+const POINTS_SQL = `COALESCE(points, CASE kind ${Object.entries(LEGACY_POINTS).map(([k, n]) => `WHEN '${k}' THEN ${n}`).join(" ")} ELSE 1 END)`;
 
 /* ------------------------------------------------------------ settings */
 // The key comes from the worker's ANTHROPIC_API_KEY secret when one is set,
 // otherwise from the settings table (the admin's 「平台設定」 page). It is
 // only used here, to call the API: nothing returns it to a browser.
 export async function aiConfig(env) {
-  const rows = await getSettings(env, ["ai_key", "ai_daily_limit", "ai_sites_off", "ai_assist_models"]);
+  const rows = await getSettings(env, ["ai_key", "ai_daily_points", "ai_daily_limit", "ai_sites_off", "ai_assist_models"]);
   let off = [];
   try {
     off = JSON.parse(rows.ai_sites_off || "[]");
   } catch {
     off = [];
   }
-  const limit = Number.parseInt(rows.ai_daily_limit, 10);
+  // Points per site per day; a limit saved before points (requests) counts as 4 points each.
+  const points = Number.parseInt(rows.ai_daily_points, 10);
+  const old = Number.parseInt(rows.ai_daily_limit, 10);
+  const limit = Number.isFinite(points) ? points : Number.isFinite(old) ? old * 4 : NaN;
   const key = env.ANTHROPIC_API_KEY || rows.ai_key || "";
   return {
     key,
     providerKeys: await providerKeys(env),
     source: env.ANTHROPIC_API_KEY ? "env" : rows.ai_key ? "settings" : null,
-    dailyLimit: Number.isFinite(limit) && limit >= 1 && limit <= 500 ? limit : AI_DAILY_LIMIT,
+    dailyLimit: Number.isFinite(limit) && limit >= 1 && limit <= 5000 ? limit : AI_DAILY_LIMIT,
     off: new Set(Array.isArray(off) ? off.map(String) : []),
     models: (() => {
       try {
@@ -76,12 +82,12 @@ export async function aiAdminView(env, now = Date.now()) {
   const config = await aiConfig(env);
   const sites = (await env.DB.prepare("SELECT id, slug, name FROM sites ORDER BY name").all()).results;
   const today = (
-    await env.DB.prepare(`SELECT site_id, COUNT(*) AS n FROM events WHERE kind IN ${AI_KINDS} AND created_at > ? GROUP BY site_id`)
+    await env.DB.prepare(`SELECT site_id, SUM(${POINTS_SQL}) AS n FROM events WHERE kind IN ${AI_KINDS} AND created_at > ? GROUP BY site_id`)
       .bind(now - 24 * 3600 * 1000)
       .all()
   ).results;
   const used = new Map(today.map((r) => [r.site_id, Number(r.n)]));
-  const month = await env.DB.prepare(`SELECT COUNT(*) AS n FROM events WHERE kind IN ${AI_KINDS} AND created_at >= ?`).bind(monthStart(now)).first();
+  const month = await env.DB.prepare(`SELECT SUM(${POINTS_SQL}) AS n FROM events WHERE kind IN ${AI_KINDS} AND created_at >= ?`).bind(monthStart(now)).first();
   return {
     configured: !!config.key,
     source: config.source,
@@ -99,8 +105,8 @@ export async function saveAiSettings(env, patch, actor, now = Date.now()) {
   if (patch.key !== undefined) await setSetting(env, "ai_key", cleanKey(patch.key), actor, now);
   if (patch.dailyLimit !== undefined) {
     const n = Number(patch.dailyLimit);
-    if (!Number.isInteger(n) || n < 1 || n > 500) throw new RepoError(400, "每天次數請填 1 到 500 的整數。");
-    await setSetting(env, "ai_daily_limit", String(n), actor, now);
+    if (!Number.isInteger(n) || n < 1 || n > 5000) throw new RepoError(400, "每天的點數請填 1 到 5000 的整數。");
+    await setSetting(env, "ai_daily_points", String(n), actor, now);
   }
   if (patch.models !== undefined) {
     if (!patch.models || !Array.isArray(patch.models.allowed) || !patch.models.allowed.length) throw new RepoError(400, "至少要開放一種模型。");
@@ -228,9 +234,9 @@ export async function aiThemes(env, description, fetchImpl, key = env.ANTHROPIC_
   return themes;
 }
 
-// AI requests in the last 24 hours for one site (each logged as an event).
+// AI 點數 used in the last 24 hours by one site (each request logged as an event).
 export async function aiUsage(env, siteId, now = Date.now()) {
-  const row = await env.DB.prepare(`SELECT COUNT(*) AS n FROM events WHERE site_id = ? AND kind IN ${AI_KINDS} AND created_at > ?`)
+  const row = await env.DB.prepare(`SELECT SUM(${POINTS_SQL}) AS n FROM events WHERE site_id = ? AND kind IN ${AI_KINDS} AND created_at > ?`)
     .bind(siteId, now - 24 * 3600 * 1000)
     .first();
   return Number(row?.n || 0);
@@ -404,7 +410,8 @@ const jsonPart = (text) => {
   return a >= 0 && b > a ? t.slice(a, b + 1) : t;
 };
 
-export async function aiAssist(env, { message, history = [], context, command, model }, fetchImpl, key, now = Date.now(), lab = "", choice = null, keys = null) {
+// onText: called with each new piece of the answer as Claude writes it (邊寫邊顯示).
+export async function aiAssist(env, { message, history = [], context, command, model }, fetchImpl, key, now = Date.now(), lab = "", choice = null, keys = null, onText = null) {
   if (!key) throw new RepoError(503, "AI 助手尚未設定（管理者需要在「平台設定」放入 API 金鑰）。");
   const cmd = command ? commandById(String(command)) : null;
   if (command && (!cmd || cmd.local)) throw new RepoError(400, "沒有這個指令。");
@@ -429,24 +436,39 @@ export async function aiAssist(env, { message, history = [], context, command, m
   ];
   let answer;
   if (spec.provider === "anthropic") {
-    let response;
+    const req = {
+      model: spec.id,
+      max_tokens: 16000,
+      ...(spec.fallback ? { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" } : {}),
+      output_config: { effort: "low", format: { type: "json_schema", schema: ASSIST_SCHEMA } },
+      system,
+      messages,
+    };
+    let stop;
     try {
-      response = await client(key, fetchImpl, 90_000).beta.messages.create({
-        model: spec.id,
-        max_tokens: 16000,
-        ...(spec.fallback ? { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" } : {}),
-        output_config: { effort: "low", format: { type: "json_schema", schema: ASSIST_SCHEMA } },
-        system,
-        messages,
-      });
+      if (onText) {
+        // Streamed: text arrives in pieces; the stop reason comes at the end.
+        const stream = await client(key, fetchImpl, 90_000).beta.messages.create({ ...req, stream: true });
+        answer = "";
+        for await (const ev of stream) {
+          if (ev.type === "content_block_delta" && ev.delta?.type === "text_delta") {
+            answer += ev.delta.text;
+            await onText(ev.delta.text);
+          } else if (ev.type === "message_delta" && ev.delta?.stop_reason) stop = ev.delta.stop_reason;
+        }
+      } else {
+        const response = await client(key, fetchImpl, 90_000).beta.messages.create(req);
+        stop = response.stop_reason;
+        answer = response.content.find((b) => b.type === "text")?.text || "";
+      }
     } catch (e) {
       throw aiError(e);
     }
-    if (response.stop_reason === "refusal") throw new RepoError(422, "助手無法處理這個要求，請換個說法。");
-    if (response.stop_reason === "max_tokens") throw new RepoError(502, "要改的內容太多，助手沒寫完。請一次改一個區塊。");
-    answer = response.content.find((b) => b.type === "text")?.text || "";
+    if (stop === "refusal") throw new RepoError(422, "助手無法處理這個要求，請換個說法。");
+    if (stop === "max_tokens") throw new RepoError(502, "要改的內容太多，助手沒寫完。請一次改一個區塊。");
   } else {
     answer = await providerJson(spec.provider, { key: keys?.[spec.provider], model: spec.id, system, messages, schema: ASSIST_SCHEMA }, fetchImpl);
+    if (onText) await onText(answer);
   }
   let data;
   try {

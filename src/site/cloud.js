@@ -7,6 +7,7 @@
 // overwrite someone else's newer version of the same file.
 import { normalizePath, isPagePath } from "./source.js";
 import { toBase64 } from "./github.js";
+import { readJsonLines } from "./streamJson.js";
 
 export class CloudError extends Error {
   constructor(status, message, data = {}) {
@@ -38,6 +39,42 @@ async function request(fetchImpl, method, url, body) {
       data,
     );
   return data;
+}
+
+// The assistant, answering as it writes: onText gets each new piece of the
+// raw answer; resolves with the same result as the plain call.
+async function streamAssistant(fetchImpl, url, body, onText) {
+  let res;
+  try {
+    res = await fetchImpl(url + "?stream=1", {
+      method: "POST",
+      headers: { Accept: "application/x-ndjson", "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      cache: "no-store",
+      credentials: "same-origin",
+    });
+  } catch {
+    throw new CloudError(0, "無法連線到 LabSite 雲端，請檢查網路。");
+  }
+  if (!(res.headers.get("Content-Type") || "").includes("ndjson")) {
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new CloudError(res.status, data.error || `雲端回應錯誤（${res.status}）`, data);
+    return data;
+  }
+  let result = null;
+  let failure = null;
+  try {
+    await readJsonLines(res, (ev) => {
+      if (ev.type === "text") onText(ev.text);
+      else if (ev.type === "done") result = ev.result;
+      else if (ev.type === "error") failure = new CloudError(ev.status || 500, ev.error || "助手沒有回應，請再試一次。");
+    });
+  } catch {
+    throw new CloudError(0, "連線中斷，助手沒有寫完。請再試一次。");
+  }
+  if (failure) throw failure;
+  if (!result) throw new CloudError(0, "連線中斷，助手沒有寫完。請再試一次。");
+  return result;
 }
 
 export function cloudApi(fetchImpl = (...a) => fetch(...a)) {
@@ -100,7 +137,8 @@ export function cloudApi(fetchImpl = (...a) => fetch(...a)) {
     returnReview: (id, note) => call("POST", site(id) + "/review/return", { note }),
     backup: (id) => call("POST", site(id) + "/backup", {}),
     aiTheme: (id, description) => call("POST", site(id) + "/ai-theme", { description }),
-    assistant: (id, body) => call("POST", site(id) + "/assistant", body),
+    assistant: (id, body, onText) =>
+      onText ? streamAssistant(fetchImpl, "/api" + site(id) + "/assistant", body, onText) : call("POST", site(id) + "/assistant", body),
     describePhoto: (id, body) => call("POST", site(id) + "/describe-photo", body),
     quickNews: (id, body) => call("POST", site(id) + "/quick-news", body),
     health: (id, body) => call("POST", site(id) + "/health", body),

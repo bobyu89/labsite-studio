@@ -36,23 +36,72 @@ const slugify = (s) =>
     .replace(/^-+|-+$/g, "")
     .slice(0, 40);
 
+// 草稿: what has been filled in is kept in this browser, so closing the
+// wizard (or losing the connection) does not lose it; the next time it opens
+// where it was left. Cleared once the site is built.
+const BLANK = { name: "", nameEn: "", pi: "", dept: "", email: "", phone: "", about: "", topics: "", audience: [AUDIENCE[0]], mood: "", tone: "", mustUse: "", avoid: "" };
+const draftKey = (email) => "labsite.wizard.draft.v1:" + String(email || "").toLowerCase();
+function readDraft(email) {
+  try {
+    const d = JSON.parse(localStorage.getItem(draftKey(email)) || "null");
+    return d && d.v === 1 && d.a ? d : null;
+  } catch {
+    return null;
+  }
+}
+const dropDraft = (email) => {
+  try {
+    localStorage.removeItem(draftKey(email));
+  } catch {
+    /* private window */
+  }
+};
+
 export default function SiteWizard({ p, open, onClose }) {
-  const [step, setStep] = useState(0);
-  const [a, setA] = useState({ name: "", nameEn: "", pi: "", dept: "", email: "", phone: "", about: "", topics: "", audience: [AUDIENCE[0]], mood: "", tone: "", mustUse: "", avoid: "" });
-  const [pack, setPack] = useState(null);
-  const [oneLine, setOneLine] = useState("");
-  const [plan, setPlan] = useState(null);
-  const [keep, setKeep] = useState({});
-  const [skin, setSkin] = useState("guide");
-  const [themes, setThemes] = useState(null);
-  const [theme, setTheme] = useState(null);
-  const [fill, setFill] = useState({});
-  const [slug, setSlug] = useState("");
+  const email = p.cloud?.me?.email;
+  const [draft] = useState(() => readDraft(email));
+  const [resumed, setResumed] = useState(() => !!draft);
+  const [step, setStep] = useState(draft?.step || 0);
+  const [a, setA] = useState(draft ? { ...BLANK, ...draft.a } : BLANK);
+  const [pack, setPack] = useState(() => (draft?.pack ? packById(draft.pack) || null : null));
+  const [oneLine, setOneLine] = useState(draft?.oneLine || "");
+  const [plan, setPlan] = useState(draft?.plan || null);
+  const [keep, setKeep] = useState(draft?.keep || {});
+  const [skin, setSkin] = useState(draft?.skin || "guide");
+  const [themes, setThemes] = useState(draft?.themes || null);
+  const [theme, setTheme] = useState(draft?.theme || null);
+  const [fill, setFill] = useState(draft?.fill || {});
+  const [slug, setSlug] = useState(draft?.slug || "");
   const [busy, setBusy] = useState(null);
   const [error, setError] = useState(null);
   const [bundle, setBundle] = useState(null);
   const [skins, setSkins] = useState([]);
   const [lang, setLang] = useState("zh");
+  // Keep the draft as it changes (only once something has been written).
+  useEffect(() => {
+    if (!a.name.trim() && !a.about.trim()) return;
+    try {
+      localStorage.setItem(draftKey(email), JSON.stringify({ v: 1, at: Date.now(), step, a, pack: pack?.id || null, oneLine, plan, keep, skin, themes, theme, fill, slug }));
+    } catch {
+      /* full or private: the wizard still works, just without a draft */
+    }
+  }, [email, step, a, pack, oneLine, plan, keep, skin, themes, theme, fill, slug]);
+  const startOver = () => {
+    dropDraft(email);
+    setResumed(false);
+    setStep(0);
+    setA(BLANK);
+    setPack(null);
+    setOneLine("");
+    setPlan(null);
+    setKeep({});
+    setSkin("guide");
+    setThemes(null);
+    setTheme(null);
+    setFill({});
+    setSlug("");
+    setError(null);
+  };
 
   useEffect(() => {
     if (!open || bundle) return;
@@ -121,9 +170,16 @@ export default function SiteWizard({ p, open, onClose }) {
           profile: profile(),
         },
       });
+      dropDraft(email);
+      // The editor opens 從我的資料帶入 next (Project.jsx), so the new site fills up with the lab's own material.
+      try {
+        sessionStorage.setItem("labsite.afterWizard", r.site.id);
+      } catch {
+        /* the editor then opens as usual */
+      }
       await p.refreshCloud();
       onClose();
-      p.notify?.(`已建立「${r.site.name}」。接下來換上照片、放論文，看過後按「發布」。`);
+      p.notify?.(`已建立「${r.site.name}」。接下來把你的資料帶進來，看過後按「發布」。`);
       p.openCloud(r.site);
     });
 
@@ -145,7 +201,7 @@ export default function SiteWizard({ p, open, onClose }) {
   const setFillValue = (key, l) => (e) => setFill((f) => ({ ...f, [key]: { ...(f[key] || {}), [l]: e.target.value } }));
   return (
     <div className="wizard" role="dialog" aria-modal="true" aria-labelledby="wizard-title">
-      <div className="wizard-card">
+      <div className={"wizard-card" + (resumed ? " with-note" : "")}>
         <header className="wizard-head">
           <div>
             <p className="wizard-kicker">建立研究室網站</p>
@@ -159,10 +215,21 @@ export default function SiteWizard({ p, open, onClose }) {
               </li>
             ))}
           </ol>
-          <button type="button" className="text-link muted" onClick={onClose}>
-            離開
+          <button type="button" className="text-link muted" onClick={onClose} title="已填的內容會留在這台電腦，下次打開接著填">
+            先離開
           </button>
         </header>
+        {resumed && (
+          <div className="message wizard-resumed" role="status">
+            <span>已接續你上次填的內容（第 {step + 1} 步）。</span>
+            <button type="button" className="text-link" onClick={startOver}>
+              清空，重新開始
+            </button>
+            <button type="button" className="icon-link" aria-label="關閉提示" onClick={() => setResumed(false)}>
+              ×
+            </button>
+          </div>
+        )}
         <div className={"wizard-body" + (step > 0 ? " with-preview" : "")}>
           <div className="wizard-main">
             {step === 0 && (

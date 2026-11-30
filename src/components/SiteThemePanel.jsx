@@ -130,7 +130,7 @@ export default function SiteThemePanel({ p }) {
           )}
           <p className="small-note">
             AI 只會改顏色、字體與圓角，不會動到文字。每一組都會重新檢查對比。
-            {ai.remaining !== null && ` 這個網站今天還可以用 ${ai.remaining} 次。`}
+            {ai.remaining !== null && ` 這個網站今天還剩 ${ai.remaining} 點 AI 點數。`}
           </p>
         </section>
       )}

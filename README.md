@@ -121,6 +121,9 @@ npm --prefix cloud run deploy
 | AI 助手換模型提供商（v4.34） | 模型用名稱顯示：Claude Fable 5.2、Opus 5.5、Sonnet 5.5、Haiku 5.5，加上管理者加入的 GPT（OpenAI）與 Gemini（Google）模型，以及「自動」（`needOf`／`autoPick`：錯字格式用快的、翻譯改寫用強的，同級先選 Claude）。`cloud/src/providers.js`：OpenAI Chat Completions（`json_object`）、Gemini `generateContent`（`application/json`），回覆照 Claude 的規則清理；金鑰 `ai_key_openai`／`ai_key_google` 只寫不讀，儲存前先列出模型確認（`PUT/DELETE /api/admin/ai/providers/:p`、`GET …/models`）。沒有金鑰的公司，其模型老師看不到。舊的 opus／sonnet／haiku 設定自動對應 |
 | 邀請老師自己建立網站（v4.33） | `cloud/src/build.js`：管理者 `POST /api/admin/build-invites` 產生登入連結並在 D1 `settings` 存 `build:<email>`（30 天、精靈 30 次 AI、一個網站）。受邀老師登入後 `/api/me` 帶 `build`，「我的網站」顯示兩步驟（設定密碼 → 精靈，`BuildInvite.jsx`）；`/api/wizard/plan|themes` 對受邀老師開放並計次，`POST /api/sites` 只接受 basic 模板加 `wizard`，建好後把老師加為成員（老師）並結束邀請。管理者可看狀態、取消（`GET/DELETE /api/admin/build-invites`） |
 | 方案與價格頁（v4.33，草稿） | `public/pricing.html`（`/pricing.html`，`noindex`，平台內沒有連結）：免費、PRO（NT$590／月，年繳 NT$5,900）、MAX（NT$1,490／月，年繳 NT$14,900）、系所方案；AI 次數標準模型算 2 次。只是頁面，尚未限制任何功能、沒有付款 |
+| AI 點數（v4.35） | `src/site/aiPoints.js`：AI 用量改用點數，1 點約台幣 1 元的 AI 費用。AI 助手依模型 1／2／4／8 點（GPT、Gemini 依等級 1／2／4），活動快報與照片 1、配色與體檢 2、精靈規劃 4、從我的資料帶入 10、上網找老師 15。`events.points`（migration 0008）記每次的點數，舊紀錄依功能估算；每站每天上限 `ai_daily_points`（預設 80，舊的次數設定 ×4），受邀建站 120 點 |
+| 精靈草稿與建完帶入資料（v4.35） | `SiteWizard.jsx`：填過的內容存在瀏覽器（`labsite.wizard.draft.v1:<email>`），下次接著填，建好後清除；建好後 `sessionStorage` 的 `labsite.afterWizard` 讓編輯畫面直接打開「網站建好了！把你的資料帶進來」（`ProfileImport` 的 `welcome`） |
+| AI 助手邊寫邊顯示（v4.35） | `POST /api/sites/:id/assistant?stream=1` 回 JSON lines（`text` 片段、最後 `done` 或 `error`）；Claude 用 `stream: true`，GPT／Gemini 一次送完；`src/site/streamJson.js` 的 `partialString` 從還沒寫完的 JSON 取出回覆文字 |
 | 發布前檢查：無障礙與手機版（v4.25） | 缺 viewport（警示）、固定寬度超過 480px、缺 lang、h1 數量、標題層級跳過、沒有文字的連結、「點這裡」類連結、iframe 沒有 title |
 | 自動存草稿（v4.18，LabSite Cloud） | 停止輸入 20 秒後自動存成草稿，版本紀錄同一輪只留一筆；外觀的修改不自動保存。發布後可按「回到上一版」讓公開網站回到發布前的樣子 |
 | 並排預覽（v4.18） | 預覽可同時顯示電腦與手機尺寸（寬螢幕預設），兩邊都可以點選 |

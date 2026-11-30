@@ -6,7 +6,7 @@
 import React, { useEffect, useState } from "react";
 import { Button } from "@radix-ui/themes";
 import { Sparkle, Copy, Key, CheckCircle, UserPlus, Trash } from "@phosphor-icons/react";
-import { BUILD_AI_MAX } from "../site/buildLimits.js";
+import { BUILD_POINTS } from "../site/aiPoints.js";
 
 const day = (t) => (t ? new Intl.DateTimeFormat("zh-TW", { month: "long", day: "numeric" }).format(t) : "");
 
@@ -69,7 +69,7 @@ export function BuildInviteCard({ p }) {
       <UserPlus size={28} />
       <h3>邀請老師自己建立網站</h3>
       <p>
-        輸入老師的 Email，產生一條連結傳給他。老師打開後先設定密碼（就是註冊），接著自己用 AI 精靈建立研究室網站，建好的網站自動歸他管理。每條邀請可以建立一個網站、精靈最多用 {BUILD_AI_MAX} 次 AI，30 天內有效。
+        輸入老師的 Email，產生一條連結傳給他。老師打開後先設定密碼（就是註冊），接著自己用 AI 精靈建立研究室網站，建好的網站自動歸他管理。每條邀請可以建立一個網站、精靈可以用 {BUILD_POINTS} 點 AI 點數（每次規劃 4 點），30 天內有效。
       </p>
       <div className="invite-row">
         <input
@@ -114,7 +114,7 @@ export function BuildInviteCard({ p }) {
                 <span>{x.email}</span>
                 <span className={"build-state build-state--" + x.state}>{STATE[x.state]}</span>
                 <span className="muted">
-                  {day(x.at)}邀請・AI {x.aiUsed}/{BUILD_AI_MAX}
+                  {day(x.at)}邀請・AI {x.aiUsed}/{BUILD_POINTS} 點
                 </span>
                 {x.state === "waiting" && (
                   <button type="button" className="icon-link" aria-label={"取消對 " + x.email + " 的邀請"} title="取消邀請" onClick={() => cancel(x.email)}>

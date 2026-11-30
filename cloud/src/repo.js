@@ -330,11 +330,12 @@ export async function membersOf(env, siteId) {
 }
 
 /* -------------------------------------------------------------- events */
-export async function logEvent(env, siteId, kind, commitId, actor, detail, now) {
+// points: AI 點數 for AI events (src/site/aiPoints.js); null for everything else.
+export async function logEvent(env, siteId, kind, commitId, actor, detail, now, points = null) {
   await env.DB.prepare(
-    "INSERT INTO events (site_id, kind, commit_id, actor, detail, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+    "INSERT INTO events (site_id, kind, commit_id, actor, detail, created_at, points) VALUES (?, ?, ?, ?, ?, ?, ?)",
   )
-    .bind(siteId, kind, commitId || null, actor, detail || null, now ?? Date.now())
+    .bind(siteId, kind, commitId || null, actor, detail || null, now ?? Date.now(), points ?? null)
     .run();
 }
 

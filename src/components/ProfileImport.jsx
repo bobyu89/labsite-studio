@@ -24,7 +24,7 @@ const toBase64 = (file) =>
   });
 const KIND_NAMES = { faculty: "教師介紹頁", lab: "研究室網站", personal: "個人網站", cv: "履歷", orcid: "ORCID", department: "系所網頁", other: "其他" };
 
-export default function ProfileImport({ p, open, onClose, data, setData, done, onAsk, onPapers }) {
+export default function ProfileImport({ p, open, onClose, data, setData, done, onAsk, onPapers, welcome = false }) {
   const [url, setUrl] = useState("");
   const [who, setWho] = useState({ name: "", school: "" });
   const [found, setFound] = useState(null); // { candidates, orcid, pick: { url: bool } }
@@ -117,7 +117,17 @@ export default function ProfileImport({ p, open, onClose, data, setData, done, o
     : [];
 
   return (
-    <Modal open={open} onClose={busy ? () => {} : onClose} title="從我的資料帶入" description="給 AI 你已經有的履歷或舊網站，它會整理好，再由你決定放進哪一頁。每一項都會先給你看，按「套用」才會改。" wide>
+    <Modal
+      open={open}
+      onClose={busy ? () => {} : onClose}
+      title={welcome ? "網站建好了！把你的資料帶進來" : "從我的資料帶入"}
+      description={
+        welcome
+          ? "精靈寫好了介紹，論文、學經歷和成員還是空的。給 AI 你的履歷、舊網站或 ORCID，它會整理好，再由你決定放進哪一頁；每一項都會先給你看，按「套用」才會改。也可以先關掉，之後在「今天想改什麼？」找到這裡。"
+          : "給 AI 你已經有的履歷或舊網站，它會整理好，再由你決定放進哪一頁。每一項都會先給你看，按「套用」才會改。"
+      }
+      wide
+    >
       {!data && !found && (
         <div className="pi-sources">
           <button type="button" className="pi-source" disabled={!!busy} onClick={() => fileRef.current?.click()}>
@@ -241,7 +251,7 @@ export default function ProfileImport({ p, open, onClose, data, setData, done, o
           </ul>
           {parts.length === 0 && <p>這份資料裡沒有找到可以放的內容，請換一份檔案或網址。</p>}
           <p className="small-note">
-            每放一項會用掉 1 次 AI 次數（論文不用）。{data.remaining !== undefined ? `今天還可以用 ${data.remaining} 次。` : ""}
+            每放一項會請 AI 助手處理，依選的模型用 AI 點數（論文不用）。{data.remaining !== undefined ? `這個網站今天還剩 ${data.remaining} 點。` : ""}
             <button
               type="button"
               className="text-link"

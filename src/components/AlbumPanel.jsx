@@ -131,7 +131,7 @@ export default function AlbumPanel({ p, writable, galleryPage, openPage, setConf
             onClick={() =>
               setConfirm({
                 title: `請 AI 幫 ${Math.min(blank.length, 20)} 張照片寫說明？`,
-                description: `只寫還沒有說明（或只有日期）的照片${blank.length > 20 ? "（一次最多 20 張）" : ""}，每張用掉今天的 1 次 AI 次數。寫好會填在說明欄，請看過、改好再按「保存相簿」。AI 不會猜人名和日期，需要時請自己補上。`,
+                description: `只寫還沒有說明（或只有日期）的照片${blank.length > 20 ? "（一次最多 20 張）" : ""}，每張用 1 點 AI 點數。寫好會填在說明欄，請看過、改好再按「保存相簿」。AI 不會猜人名和日期，需要時請自己補上。`,
                 confirmLabel: "開始",
                 action: describeAll,
               })
