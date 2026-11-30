@@ -2133,20 +2133,22 @@ test("邀請老師建立網站: a link and one wizard site for an invited teache
   assert.equal(link.email, "he@uni.edu.tw");
   assert.match(link.url, /\/\?invite=[0-9a-f]{64}$/);
   assert.ok(link.buildUntil > link.expiresAt, "the teacher has longer to build than to open the link");
+  const { BUILD_AI_MAX } = await import("../cloud/src/build.js");
+  assert.equal(BUILD_AI_MAX, 30);
   const me = await (await call("GET", "/me", undefined, he)).json();
-  assert.deepEqual([me.sites.length, me.build.aiLeft, me.build.expiresAt], [0, 12, link.buildUntil]);
+  assert.deepEqual([me.sites.length, me.build.aiLeft, me.build.expiresAt], [0, 30, link.buildUntil]);
 
   // The wizard works for the invited teacher, but not before the AI key is set (and that costs nothing).
   assert.equal((await call("POST", "/wizard/plan", answers, he)).status, 503);
   await call("PUT", "/admin/ai", { key: TEST_KEY });
   assert.equal((await call("POST", "/wizard/plan", answers, he)).status, 200);
   assert.equal((await call("POST", "/wizard/themes", { description: "溫和、安靜" }, he)).status, 502, "the canned plan is not a theme: AI error, still counted");
-  assert.equal((await (await call("GET", "/me", undefined, he)).json()).build.aiLeft, 10);
-  for (let i = 0; i < 10; i++) await call("POST", "/wizard/plan", answers, he);
+  assert.equal((await (await call("GET", "/me", undefined, he)).json()).build.aiLeft, 28);
+  for (let i = 0; i < 28; i++) await call("POST", "/wizard/plan", answers, he);
   const spent = await call("POST", "/wizard/plan", answers, he);
   assert.equal(spent.status, 429);
-  assert.match((await spent.json()).error, /12 次/);
-  assert.equal(calls, 12, "no AI request past the limit");
+  assert.match((await spent.json()).error, /30 次/);
+  assert.equal(calls, 30, "no AI request past the limit");
 
   // Only a wizard site from the basic template; a GitHub import is refused.
   assert.equal((await call("POST", "/sites", { github: "bobyu89/sung-lab-website" }, he)).status, 403);
@@ -2165,7 +2167,7 @@ test("邀請老師建立網站: a link and one wizard site for an invited teache
   // The admin sees what became of each invitation, and can take one back.
   await call("POST", "/admin/build-invites", { email: "lin@uni.edu.tw" });
   const list = (await (await call("GET", "/admin/build-invites")).json()).invites;
-  assert.deepEqual(list.map((x) => [x.email, x.state, x.aiUsed]).sort(), [["he@uni.edu.tw", "built", 12], ["lin@uni.edu.tw", "waiting", 0]]);
+  assert.deepEqual(list.map((x) => [x.email, x.state, x.aiUsed]).sort(), [["he@uni.edu.tw", "built", 30], ["lin@uni.edu.tw", "waiting", 0]]);
   assert.equal(list.find((x) => x.state === "built").siteId, site.id);
   assert.equal((await call("DELETE", "/admin/build-invites/" + encodeURIComponent("lin@uni.edu.tw"), undefined, he)).status, 403);
   const left = (await (await call("DELETE", "/admin/build-invites/" + encodeURIComponent("lin@uni.edu.tw"))).json()).invites;

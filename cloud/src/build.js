@@ -5,9 +5,10 @@
 //
 // Stored in settings as build:<email> = { by, at, expiresAt, aiUsed, siteId }.
 import { RepoError, getSettings, setSetting } from "./repo.js";
+import { BUILD_AI_MAX } from "../../src/site/buildLimits.js";
+export { BUILD_AI_MAX };
 
 export const BUILD_TTL = 30 * 24 * 3600 * 1000; // time to finish the wizard
-export const BUILD_AI_MAX = 12; // wizard AI requests (plan + colours) per grant
 const key = (email) => "build:" + String(email || "").trim().toLowerCase();
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
