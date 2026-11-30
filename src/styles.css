@@ -9517,3 +9517,72 @@ button.pi-source:hover:not(:disabled) {
 .ai-locked {
   margin: 0 0 8px;
 }
+
+/* 年度成果報告、社群貼文 */
+.report,
+.social {
+  display: grid;
+  gap: 12px;
+}
+.report-year {
+  max-width: 180px;
+}
+.report-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+  list-style: none;
+  margin: 0;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--soft);
+}
+.report-counts strong {
+  font-size: 20px;
+  margin-right: 4px;
+}
+.report-ai {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  align-items: center;
+}
+.report textarea,
+.social textarea,
+.social select,
+.report select {
+  width: 100%;
+  font: inherit;
+}
+.social-posts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.social-post,
+.social-card {
+  display: grid;
+  gap: 6px;
+  align-content: start;
+}
+.social-card {
+  grid-column: 1 / -1;
+}
+.social-card img {
+  width: 100%;
+  max-width: 600px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.social-post-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+@media (max-width: 720px) {
+  .social-posts {
+    grid-template-columns: 1fr;
+  }
+}

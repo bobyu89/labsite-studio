@@ -12,15 +12,22 @@ export const FEATURES = {
   preview: "草稿分享連結",
   comments: "在頁面上留言",
   stats30: "30 天造訪統計",
+  papers: "新論文自動上架",
+  report: "年度成果報告",
+  social: "社群貼文",
+  forms: "招生報名表",
+  ask: "訪客問答小幫手",
 };
 const ALL = Object.keys(FEATURES);
+// 訪客問答 answers anyone who visits, on the site's points: Max only.
+const PRO = ALL.filter((f) => f !== "ask");
 
 // maxTier: the strongest model tier the assistant may use (aiModels.js: 1 快速 … 4 最強).
 // monthlyPoints null = no monthly cap; dailyPoints null = the platform's daily setting.
 export const PLANS = {
   beta: { name: "公測版", monthlyPoints: null, dailyPoints: null, members: 40, sites: 1, maxTier: 4, features: ALL, badge: false, domain: true },
   free: { name: "免費版", monthlyPoints: 40, dailyPoints: 20, members: 3, sites: 1, maxTier: 2, features: [], badge: true, domain: false },
-  pro: { name: "Pro", monthlyPoints: 300, dailyPoints: 80, members: 15, sites: 1, maxTier: 3, features: ALL, badge: false, domain: true },
+  pro: { name: "Pro", monthlyPoints: 300, dailyPoints: 80, members: 15, sites: 1, maxTier: 3, features: PRO, badge: false, domain: true },
   max: { name: "Max", monthlyPoints: 1000, dailyPoints: 240, members: 50, sites: 3, maxTier: 4, features: ALL, badge: false, domain: true },
 };
 export const PLAN_IDS = Object.keys(PLANS);

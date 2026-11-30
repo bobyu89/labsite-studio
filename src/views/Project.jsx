@@ -31,6 +31,10 @@ import {
   MagicWand,
   FileArrowUp,
   UserPlus,
+  ShareNetwork,
+  FileText,
+  Tray,
+  ChatsCircle,
 } from "@phosphor-icons/react";
 import { IconButton, Field, Modal, download } from "../components/ui";
 import ProjectOpen from "../components/ProjectOpen";
@@ -63,6 +67,9 @@ import TeamDialog from "../components/TeamDialog";
 import GettingStarted from "../components/GettingStarted";
 import StartScreen, { startSkipped, countStartOpen } from "../components/StartScreen";
 import ProfileImport from "../components/ProfileImport";
+import SocialPost from "../components/SocialPost";
+import AnnualReport from "../components/AnnualReport";
+import { FEATURES, planWith } from "../site/plans.js";
 import { PasswordDialog } from "../components/PasswordLogin";
 import Tour, { tourDone } from "../components/Tour";
 import OrcidReminder from "../components/OrcidReminder";
@@ -219,6 +226,8 @@ export default function Project({ p, device, setDevice, setConfirm }) {
   const [importOpen, setImportOpen] = useState(false);
   const [importData, setImportData] = useState(null);
   const [importDone, setImportDone] = useState({});
+  const [socialOpen, setSocialOpen] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
   // Right after the 建立網站精靈: 從我的資料帶入 opens first, to fill the new site.
   const [importWelcome, setImportWelcome] = useState(false);
   const openedSite = p.project?.source.kind === "cloud" && p.project.source.writable ? p.project.source.site.id : null;
@@ -547,6 +556,10 @@ export default function Project({ p, device, setDevice, setConfirm }) {
     fn();
   };
   const homePage = p.pages.includes("index.html") ? "index.html" : p.pages[0];
+  // 進階功能 (方案): open it, or say which plan has it.
+  const planHas = (f) => !p.cloudSite?.plan || p.cloudSite.plan.features.includes(f);
+  const gated = (f, fn) => go(() => (planHas(f) ? fn() : p.setError(`「${FEATURES[f]}」是 ${planWith(f)} 方案的功能，這個網站目前是${p.cloudSite.plan.name}。`)));
+  const planTag = (f) => (planHas(f) ? "" : `（${planWith(f)}）`);
   const startTiles = [
     aiOn && { id: "import", icon: <FileArrowUp size={30} />, title: "從我的資料帶入", text: "履歷或舊網站，AI 整理好放進網站", run: go(() => setImportOpen(true)), tone: "ai" },
     { id: "health", icon: <Heartbeat size={30} />, title: "網站體檢", text: "看一遍全站，列出最該先處理的事", run: go(() => setHealth(true)), tone: "ai" },
@@ -559,6 +572,8 @@ export default function Project({ p, device, setDevice, setConfirm }) {
     membersPage && { id: "semester", icon: <GraduationCap size={30} />, title: "學期更新", text: "畢業、年級加一、新成員一次做完", run: go(() => setSemester(true)) },
     homePage && { id: "home", icon: <PencilSimpleLine size={30} />, title: "改首頁的文字", text: "研究室介紹、主視覺標題", run: go(() => enter("blocks", homePage)) },
     { id: "site", icon: <AddressBook size={30} />, title: "改電話、地址、Email", text: "研究室資料，全站一起更新", run: go(() => setTab("site")) },
+    isCloud && aiOn && hasNews && p.news?.ok && { id: "social", icon: <ShareNetwork size={30} />, title: "社群貼文" + planTag("social"), text: "一則消息變成 Facebook、LinkedIn 貼文和配圖", run: gated("social", () => setSocialOpen(true)), tone: "ai" },
+    isCloud && { id: "report", icon: <FileText size={30} />, title: "年度成果報告" + planTag("report"), text: "一年的論文、消息、團隊整理成 Word", run: gated("report", () => setReportOpen(true)) },
     isCloud && !contributor && { id: "team", icon: <UserPlus size={30} />, title: "邀請學生、助理", text: "加入後由你核准發布", run: go(() => setTeamOpen(true)) },
     isCloud && { id: "lab", icon: <IdentificationCard size={30} />, title: "研究室檔案", text: "一句話介紹、語氣、用詞，AI 照這份寫", run: go(() => setLabOpen(true)), tone: "ai" },
     aiOn && { id: "ai", icon: <Sparkle size={30} />, title: "請 AI 助手幫我改", text: "用一句話說想改什麼", run: go(() => setAiOpen(true)), tone: "ai" },
@@ -809,6 +824,8 @@ export default function Project({ p, device, setDevice, setConfirm }) {
           }}
         />
       )}
+      {isCloud && <SocialPost p={p} open={socialOpen} onClose={() => setSocialOpen(false)} />}
+      {isCloud && <AnnualReport p={p} open={reportOpen} onClose={() => setReportOpen(false)} membersPage={membersPage} />}
       {isCloud && (
         <ProfileImport
           p={p}

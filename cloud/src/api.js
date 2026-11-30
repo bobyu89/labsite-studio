@@ -39,6 +39,7 @@ import { crawlSite } from "./webText.js";
 import { grantBuild, buildState, useBuildAi, finishBuild, cancelBuild, buildInvites } from "./build.js";
 import { aiProfileImport, aiFindTeacher, aiThemes, aiAssist, aiDescribePhoto, aiQuickNews, aiSitePlan, aiHealth, aiUsage, aiConfig, aiEnabledFor, aiAdminView, saveAiSettings, removeAiKey, testAiKey, usableModels, aiMonthUsage, aiMonthBySite } from "./ai.js";
 import { saveProviderKey, listProviderModels, providerKeys } from "./providers.js";
+import { aiSocialPost, aiReportSummary } from "./aiExtras.js";
 import { modelName } from "../../src/site/aiModels.js";
 import { FEATURE_POINTS, assistPoints } from "../../src/site/aiPoints.js";
 import { planRecords, resolvePlan, sitePlan, setPlan, joinPlan } from "./plans.js";
@@ -972,6 +973,24 @@ export function createApp({ fetchImpl = (...a) => fetch(...a) } = {}) {
   });
 
   // 活動快報: a sentence (and a photo) → a news draft in both languages.
+  // 社群貼文: one news item → posts for Facebook, LinkedIn and Threads, and a headline for the picture.
+  app.post("/api/sites/:id/social-post", needFeature("social"), async (c) => {
+    const { site, config, remaining } = await aiGate(c);
+    const body = await c.req.json().catch(() => ({}));
+    const result = await aiSocialPost(c.env, { text: body.text, date: body.date, link: body.link, name: site.name }, fetchImpl, config.key, await labText(c.env, site));
+    await logEvent(c.env, site.id, "ai_social", null, c.get("user").email, String(body.text || "").slice(0, 200), undefined, FEATURE_POINTS.ai_social);
+    return c.json({ ...result, remaining: Math.max(0, remaining - FEATURE_POINTS.ai_social) });
+  });
+
+  // 年度成果報告: the summary paragraph, from the year's lists the editor read off the site.
+  app.post("/api/sites/:id/report-summary", needFeature("report"), async (c) => {
+    const { site, config, remaining } = await aiGate(c);
+    const body = await c.req.json().catch(() => ({}));
+    const result = await aiReportSummary(c.env, { year: body.year, name: site.name, publications: body.publications, news: body.news, members: body.members }, fetchImpl, config.key, await labText(c.env, site));
+    await logEvent(c.env, site.id, "ai_report", null, c.get("user").email, String(body.year), undefined, FEATURE_POINTS.ai_report);
+    return c.json({ ...result, remaining: Math.max(0, remaining - FEATURE_POINTS.ai_report) });
+  });
+
   app.post("/api/sites/:id/quick-news", async (c) => {
     const { site, config, remaining } = await aiGate(c);
     const body = await c.req.json().catch(() => ({}));

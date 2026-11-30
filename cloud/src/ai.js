@@ -18,7 +18,7 @@ const BLOCK_IDS = BLOCK_CATALOG.filter((b) => !b.image).map((b) => b.id);
 
 export const AI_MODEL = "claude-opus-5-5";
 export const AI_DAILY_LIMIT = DAILY_POINTS; // AI 點數 per site per day
-const AI_KINDS = "('ai_theme', 'ai_assist', 'ai_photo', 'ai_news', 'ai_health', 'ai_import', 'ai_search', 'ai_plan', 'ai_wizard_theme')";
+const AI_KINDS = "('ai_theme', 'ai_assist', 'ai_photo', 'ai_news', 'ai_health', 'ai_import', 'ai_search', 'ai_plan', 'ai_wizard_theme', 'ai_social', 'ai_report', 'ai_papers', 'ai_ask')";
 // Points of one event: what it recorded, or its feature's usual weight for rows from before points.
 const POINTS_SQL = `COALESCE(points, CASE kind ${Object.entries(LEGACY_POINTS).map(([k, n]) => `WHEN '${k}' THEN ${n}`).join(" ")} ELSE 1 END)`;
 
@@ -180,12 +180,12 @@ Given the lab's description, propose three themes that differ from one another a
 Font pairings:
 ${FONT_NOTES}`;
 
-function client(key, fetchImpl, timeout = 60_000) {
+export function client(key, fetchImpl, timeout = 60_000) {
   return new Anthropic({ apiKey: key, fetch: fetchImpl, maxRetries: 1, timeout });
 }
 
 // The SDK's typed errors, as messages a teacher can act on.
-function aiError(e) {
+export function aiError(e) {
   if (e instanceof Anthropic.RateLimitError) return new RepoError(503, "AI 服務忙碌中，請稍後再試。");
   if (e instanceof Anthropic.AuthenticationError || e instanceof Anthropic.PermissionDeniedError)
     return new RepoError(500, "AI 金鑰無效或沒有權限，請聯絡管理者。");
@@ -363,12 +363,12 @@ When you write text for the site: match the tone and form of what is already the
 
 Keep the reply short: one or two sentences that say what you are proposing or answer the question. The cards show the details, so do not repeat the new text in the reply.`;
 
-const clip = (value, max) => String(value ?? "").replace(/\u0000/g, "").trim().slice(0, max);
+export const clip = (value, max) => String(value ?? "").replace(/\u0000/g, "").trim().slice(0, max);
 
 // 設計規範 (src/site/design.js) and the lab's own profile, appended to a
 // system prompt. The standard is ours (not the site's text), so it sits in
 // the system prompt; the lab profile is the teacher's words about the lab.
-const withDesign = (system, opts = {}) =>
+export const withDesign = (system, opts = {}) =>
   `${system}
 
 LabSite has a design standard for lab websites. Follow it in everything you write or propose, and when you point out a problem, name the rule id in brackets (e.g. [W-03]). A lab profile (研究室檔案), when present, is the teacher's own description of the lab: follow its voice and word choices over the general defaults, except rules marked 不能覆蓋 (accessibility and research ethics), which always hold.

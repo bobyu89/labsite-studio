@@ -14,6 +14,10 @@ export const FEATURE_POINTS = {
   ai_wizard_theme: 2, // 建立網站精靈：配色
   ai_import: 10, // 從我的資料帶入（履歷、整站讀取）
   ai_search: 15, // AI 上網找老師（網路搜尋）
+  ai_social: 2, // 社群貼文
+  ai_report: 4, // 年度成果報告的摘要
+  ai_papers: 2, // 新論文的消息草稿（每次檢查到新論文）
+  ai_ask: 1, // 訪客問答（每個問題）
 };
 
 // AI 助手: by model. Claude by its own weight; GPT / Gemini by the tier the admin set.
@@ -41,6 +45,9 @@ export const POINT_TABLE = [
   ["活動快報、照片說明", 1],
   ["AI 配色、網站體檢", 2],
   ["建立網站精靈（每次規劃）", 4],
+  ["社群貼文、新論文的消息草稿", 2],
+  ["年度成果報告的摘要", 4],
+  ["訪客問答（每個問題）", 1],
   ["從我的資料帶入", 10],
   ["AI 上網找老師", 15],
 ];
