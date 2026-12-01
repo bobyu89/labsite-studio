@@ -16,6 +16,7 @@ const BRIDGE = `
   .ls-drop{outline:4px dashed #0d6557 !important;outline-offset:-4px;filter:brightness(1.06)}
   .ls-embed iframe{pointer-events:none}
   html.ls-inline [data-ls-text]:hover{cursor:text}
+  .ls-pin{position:absolute;z-index:2147483000;min-width:26px;height:26px;padding:0 6px;border-radius:13px;background:#c2410c;color:#fff;font:700 14px/26px system-ui,sans-serif;text-align:center;box-shadow:0 1px 4px rgba(0,0,0,.35);pointer-events:none}
   [data-ls-editing]{outline:2px solid #0d6557 !important;outline-offset:3px;background:rgba(13,101,87,.07);cursor:text;-webkit-user-modify:read-write-plaintext-only}
 </style>
 <script id="labsite-bridge">
@@ -46,6 +47,13 @@ const BRIDGE = `
     var img=e.target.closest&&e.target.closest("img[data-ls],[data-ls-photo][data-ls]");var f=e.dataTransfer.files[0];
     if(img&&f)post({type:"drop",id:img.getAttribute("data-ls"),file:f});
   },true);
+  // 標註: numbered pins at the top-left corner of annotated blocks.
+  var pins=[];var drawPins=function(){
+    document.querySelectorAll(".ls-pin").forEach(function(n){n.remove()});
+    pins.forEach(function(p){var el=document.querySelector('[data-ls="'+p.id+'"]');if(!el)return;var r=el.getBoundingClientRect();
+      var b=document.createElement("span");b.className="ls-pin";b.textContent=p.n;b.style.top=(window.scrollY+r.top+10)+"px";b.style.left=(window.scrollX+r.left+10)+"px";document.body.appendChild(b)});
+  };
+  window.addEventListener("resize",function(){if(pins.length)drawPins()});window.addEventListener("load",function(){if(pins.length)drawPins()});
   var t;window.addEventListener("scroll",function(){clearTimeout(t);t=setTimeout(function(){post({type:"scroll",y:window.scrollY})},120)},{passive:true});
   window.addEventListener("message",function(e){
     var m=e.data||{};if(m.source!=="labsite-host")return;
@@ -55,6 +63,7 @@ const BRIDGE = `
       if(el){el.classList.add("ls-selected");if(m.scroll){var r=el.getBoundingClientRect();if(r.top<0||r.bottom>window.innerHeight)window.scrollTo(0,window.scrollY+r.top-Math.max(40,(window.innerHeight-r.height)/2));}}
     }
     if(m.type==="scrollTo"){window.scrollTo(0,m.y||0)}
+    if(m.type==="pins"){pins=m.pins||[];drawPins()}
   });
   if(window.__lsScroll){window.addEventListener("load",function(){window.scrollTo(0,window.__lsScroll)})}
   // Type straight into the page: pressing on a text ([data-ls-text]) makes it

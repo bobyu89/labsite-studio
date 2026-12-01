@@ -9,6 +9,9 @@ import {
   RESET_WINDOW,
   createInvite,
   redeemInvite,
+  openInvites,
+  revokeInvite,
+  revokeInvitesFor,
   endSession,
   sessionCookie,
   readCookie,
@@ -158,7 +161,11 @@ export function createApp({ fetchImpl = (...a) => fetch(...a) } = {}) {
   const app = new Hono();
 
   app.onError((err, c) => {
-    if (err instanceof RepoError) return c.json({ error: err.message, ...err.extra }, err.status);
+    if (err instanceof RepoError) {
+      // Where it ran, for the Worker's logs: an AI service can refuse a request by location.
+      if (err.status >= 500) console.error("api", err.status, c.req.method, new URL(c.req.url).pathname, "colo=" + (c.req.raw.cf?.colo || "?"), err.message);
+      return c.json({ error: err.message, ...err.extra }, err.status);
+    }
     console.error(err);
     return c.json({ error: "伺服器發生錯誤：" + (err.message || err) }, 500);
   });
@@ -334,6 +341,12 @@ export function createApp({ fetchImpl = (...a) => fetch(...a) } = {}) {
     const url = new URL(c.req.url).origin + "/?invite=" + token;
     return c.json({ email, url, expiresAt });
   });
+  // 還沒用過的登入連結, and 撤銷: a link sent to the wrong person, or no longer needed.
+  app.get("/api/admin/invites", requireAdmin, async (c) => c.json({ invites: await openInvites(c.env) }));
+  app.delete("/api/admin/invites/:id", requireAdmin, async (c) => {
+    if (!(await revokeInvite(c.env, c.req.param("id")))) throw new RepoError(404, "這條連結已經用過、過期或撤銷了。");
+    return c.json({ invites: await openInvites(c.env) });
+  });
 
   // 邀請老師自己建立網站: a sign-in link plus the right to build one site with the wizard.
   app.post("/api/admin/build-invites", requireAdmin, async (c) => {
@@ -344,7 +357,10 @@ export function createApp({ fetchImpl = (...a) => fetch(...a) } = {}) {
   });
   app.get("/api/admin/build-invites", requireAdmin, async (c) => c.json({ invites: await buildInvites(c.env) }));
   app.delete("/api/admin/build-invites/:email", requireAdmin, async (c) => {
-    await cancelBuild(c.env, decodeURIComponent(c.req.param("email")));
+    const email = decodeURIComponent(c.req.param("email"));
+    await cancelBuild(c.env, email);
+    // The link that went with the invitation: if it was never opened, it goes too.
+    await revokeInvitesFor(c.env, email);
     return c.json({ invites: await buildInvites(c.env) });
   });
 
@@ -462,10 +478,13 @@ export function createApp({ fetchImpl = (...a) => fetch(...a) } = {}) {
     const points = FEATURE_POINTS[kind];
     if (user.admin) return next();
     if (await buildState(c.env, user.email)) {
-      // The key is checked first, so a missing key does not use up points.
+      // Points are taken only when the AI answered: a missing key, or an AI
+      // service that failed or refused, does not use up the invitation.
       await wizardKey(c);
-      await useBuildAi(c.env, user.email, points);
-      return next();
+      await useBuildAi(c.env, user.email, points, Date.now(), false);
+      await next();
+      if (c.res.status === 200) await useBuildAi(c.env, user.email, points).catch(() => {});
+      return;
     }
     const slot = await slotOf(c);
     if (!slot) return c.json({ error: "只有管理者，或收到「建立網站」邀請的老師可以使用精靈。" }, 403);

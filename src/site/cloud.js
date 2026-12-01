@@ -84,6 +84,8 @@ export function cloudApi(fetchImpl = (...a) => fetch(...a)) {
     me: () => call("GET", "/me"),
     logout: () => call("POST", "/logout", {}),
     createInvite: (email) => call("POST", "/invites", { email }),
+    openInvites: () => call("GET", "/admin/invites"),
+    revokeInvite: (id) => call("DELETE", "/admin/invites/" + id),
     deviceLink: () => call("POST", "/invites/self", {}),
     setPassword: (password, current) => call("POST", "/password", { password, current: current || undefined }),
     passwordLogin: (email, password) => call("POST", "/login/password", { email, password }),
@@ -190,6 +192,29 @@ export async function redeemInviteFromUrl(loc = location, hist = history, fetchI
     return { ok: false, error: e.message };
   }
 }
+
+// 編輯這一頁 on a public site leads here as /?edit=<slug>&page=<path>&sec=<n>.
+// → { slug, page, section } or null; take: also removes it from the address bar.
+export function editRequest(loc = location, hist = history, take = false) {
+  const params = new URLSearchParams(loc.search);
+  const slug = params.get("edit");
+  if (!slug) return null;
+  const page = params.get("page") || "";
+  const sec = Number(params.get("sec"));
+  if (take) {
+    for (const k of ["edit", "page", "sec"]) params.delete(k);
+    const rest = params.toString();
+    hist.replaceState(null, "", loc.pathname + (rest ? "?" + rest : "") + (loc.hash || ""));
+  }
+  if (!/^[a-z0-9][a-z0-9-]{0,62}$/.test(slug)) return null;
+  return {
+    slug,
+    page: /^[A-Za-z0-9_\-./]+\.html$/.test(page) && !page.includes("..") && !page.startsWith("/") ? page : "index.html",
+    section: Number.isInteger(sec) && sec >= 0 && sec < 500 ? sec : 0,
+  };
+}
+// The address that shows the public site with its 編輯這一頁 button in this browser.
+export const withEditButton = (url) => (url ? url + (url.includes("?") ? "&" : "?") + "ls-edit=on" : url);
 
 // Is this page served by LabSite Cloud, and who is signed in?
 // → { status: "ready", me } | { status: "signed-out", error } | { status: "off" }

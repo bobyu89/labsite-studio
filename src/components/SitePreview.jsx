@@ -111,6 +111,7 @@ export default function SitePreview({
   canPlayMotion = false,
   device,
   setDevice,
+  pins = [],
 }) {
   const frame = useRef();
   const mainWrap = useRef();
@@ -166,6 +167,13 @@ export default function SitePreview({
     return () => clearTimeout(t);
   }, [html, pagePath, source, cache, scrolls, motionTick, rebuild, inline]);
 
+  // 標註: numbered pins on the blocks the teacher has annotated for the assistant.
+  const pinsRef = useRef(pins);
+  pinsRef.current = pins;
+  const pinKey = (pins || []).map((x) => x.id + ":" + x.n).join(",");
+  useEffect(() => {
+    frame.current?.contentWindow?.postMessage({ source: "labsite-host", type: "pins", pins: pinsRef.current }, "*");
+  }, [pinKey]);
   const highlightId =
     selected === null || selected === undefined
       ? null
@@ -182,6 +190,7 @@ export default function SitePreview({
           { source: "labsite-host", type: "highlight", id: highlightId, scroll: false },
           "*",
         );
+        frame.current.contentWindow.postMessage({ source: "labsite-host", type: "pins", pins: pinsRef.current }, "*");
       } else if (m.type === "select") {
         const [s, path] = String(m.id).split("/");
         onSelect(Number(s.slice(1)), path || null, !!m.typing);

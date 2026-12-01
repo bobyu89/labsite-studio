@@ -130,7 +130,7 @@ export function BuildInviteCard({ p }) {
   );
 }
 
-export function BuildWelcome({ me, onSetPassword, onStart, compact }) {
+export function BuildWelcome({ me, onSetPassword, onStart, onBrowse, compact }) {
   const done = me.hasPassword || me.via !== "session";
   if (compact)
     return (
@@ -139,6 +139,11 @@ export function BuildWelcome({ me, onSetPassword, onStart, compact }) {
         <span>
           <strong>你可以建立自己的研究室網站。</strong>用 AI 精靈回答幾個問題就好，{day(me.build.expiresAt)}前有效。
         </span>
+        {onBrowse && (
+          <Button size="2" variant="surface" color="gray" onClick={onBrowse}>
+            先看設計
+          </Button>
+        )}
         <Button size="2" onClick={onStart}>
           開始建立網站
         </Button>
@@ -169,6 +174,11 @@ export function BuildWelcome({ me, onSetPassword, onStart, compact }) {
             </h3>
             <p>回答幾個關於研究室的問題，AI 會規劃網站結構、推薦風格、寫好中英文初稿，你每一步都可以改。大約 10 分鐘。</p>
             {!done && <p className="small-note">請先完成第 1 步。</p>}
+            {onBrowse && (
+              <button type="button" className="text-link" onClick={onBrowse}>
+                先到設計展示廊看看有哪些樣子
+              </button>
+            )}
           </div>
           <Button size="3" onClick={onStart} disabled={!done}>
             開始建立網站

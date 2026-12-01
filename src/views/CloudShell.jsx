@@ -32,11 +32,13 @@ import { PlanLine, PlanPanel } from "../components/PlanSettings";
 import AdminOverview from "../components/AdminOverview";
 import { PasswordLoginForm, PasswordDialog, PasswordButton } from "../components/PasswordLogin";
 import AiSettings from "../components/AiSettings";
+import DesignGallery from "../components/DesignGallery";
+import { editRequest, withEditButton } from "../site/cloud.js";
 
 const fmt = (t) => (t ? new Intl.DateTimeFormat("zh-TW", { dateStyle: "medium", timeStyle: "short" }).format(t) : "");
 
 // Makes a one-time sign-in link for an email and shows it ready to copy.
-function InviteLink({ p, email, label = "登入連結" }) {
+function InviteLink({ p, email, label = "登入連結", onMade }) {
   const [link, setLink] = useState(null);
   const [error, setError] = useState(null);
   const [copied, setCopied] = useState(false);
@@ -45,6 +47,7 @@ function InviteLink({ p, email, label = "登入連結" }) {
     setCopied(false);
     try {
       setLink(await p.cloudCalls.createInvite(email));
+      onMade?.();
     } catch (e) {
       setError(e.message);
     }
@@ -80,8 +83,77 @@ function InviteLink({ p, email, label = "登入連結" }) {
   );
 }
 
+// 還沒用過的登入連結: every link that would still sign someone in, each with 撤銷
+// (sent to the wrong person, or not needed any more). tick: reload when it changes.
+const LONG_LIVED = 366 * 24 * 3600 * 1000;
+const dateOnly = (t) => new Intl.DateTimeFormat("zh-TW", { dateStyle: "medium" }).format(t);
+function OpenInvites({ p, tick }) {
+  const [list, setList] = useState(null);
+  const [busy, setBusy] = useState(null);
+  const [note, setNote] = useState(null);
+  const load = () =>
+    p.cloudCalls
+      .openInvites()
+      .then((r) => setList(r.invites))
+      .catch((e) => setNote({ ok: false, text: e.message }));
+  useEffect(() => {
+    load();
+  }, [tick]);
+  const revoke = async (x) => {
+    setBusy(x.id);
+    setNote(null);
+    try {
+      setList((await p.cloudCalls.revokeInvite(x.id)).invites);
+      setNote({ ok: true, text: `已撤銷給 ${x.email} 的連結，這條連結現在打不開了。` });
+    } catch (e) {
+      setNote({ ok: false, text: e.message });
+      load();
+    } finally {
+      setBusy(null);
+    }
+  };
+  const me = p.cloud.me.email;
+  return (
+    <div className="build-invite-list open-invites">
+      <div className="open-invites-head">
+        <h4>還沒用過的登入連結{list?.length ? `（${list.length} 條）` : ""}</h4>
+        <button type="button" className="text-link" onClick={load}>
+          重新整理
+        </button>
+      </div>
+      <p className="small-note">這些連結還能用來登入。傳錯人或不需要了，按「撤銷」，連結立刻失效；之後要用再產生一條新的。已經登入的人不受影響。</p>
+      {list === null && !note && <p className="small-note muted">讀取中</p>}
+      {list?.length === 0 && <p className="small-note muted">目前沒有還沒用過的連結。</p>}
+      {list?.length > 0 && (
+        <ul>
+          {list.map((x) => {
+            const long = x.expiresAt - Date.now() > LONG_LIVED;
+            return (
+              <li key={x.id}>
+                <span className="open-invite-email">{x.email}</span>
+                {x.kind === "device" ? <span className="build-state">換裝置用</span> : x.by !== me && <span className="muted">{x.by === "cli" ? "用指令產生" : `由 ${x.by} 產生`}</span>}
+                <span className="muted">{dateOnly(x.createdAt)}產生</span>
+                <span className={long ? "plan-low" : "muted"}>{long ? `到 ${dateOnly(x.expiresAt)} 才到期，沒在用請撤銷` : x.kind === "device" ? `${fmt(x.expiresAt)} 到期` : `${dateOnly(x.expiresAt)}到期`}</span>
+                <Button size="1" variant="soft" color="red" onClick={() => revoke(x)} disabled={busy === x.id} aria-label={"撤銷給 " + x.email + " 的登入連結"}>
+                  {busy === x.id ? "處理中" : "撤銷"}
+                </Button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {note && (
+        <span className={(note.ok ? "settings-ok" : "error-text") + " small-note"} role="status">
+          {note.text}
+        </span>
+      )}
+    </div>
+  );
+}
+
 function InviteCard({ p }) {
   const [email, setEmail] = useState("");
+  const [tick, setTick] = useState(0);
   return (
     <section className="open-card">
       <LinkSimple size={28} />
@@ -95,7 +167,8 @@ function InviteCard({ p }) {
         onChange={(e) => setEmail(e.target.value)}
         aria-label="要產生登入連結的 Email"
       />
-      <InviteLink p={p} email={email.trim()} label="產生連結" />
+      <InviteLink p={p} email={email.trim()} label="產生連結" onMade={() => setTick((t) => t + 1)} />
+      <OpenInvites p={p} tick={tick} />
     </section>
   );
 }
@@ -252,7 +325,7 @@ function SiteCard({ p, site, admin }) {
           </Button>
           {site.url && (
             <Button size="3" variant="surface" color="gray" asChild>
-              <a href={site.url} target="_blank" rel="noreferrer">
+              <a href={withEditButton(site.url)} target="_blank" rel="noreferrer" title="打開公開的網站。這個瀏覽器會在網站左下角看到「編輯這一頁」。">
                 <ArrowSquareOut size={18} /> 看網站
               </a>
             </Button>
@@ -315,96 +388,6 @@ function ImportCard({ p }) {
 }
 
 // Starts a new lab site from one of the templates shipped with the editor.
-function TemplateCard({ p }) {
-  const [templates, setTemplates] = useState(null);
-  const [form, setForm] = useState({ template: "", skin: "", slug: "", name: "" });
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState(null);
-  const set = (k) => (v) => setForm((f) => ({ ...f, [k]: v }));
-  const defaultSkin = (t) => (t?.skins || []).find((s) => s.current)?.id || t?.skins?.[0]?.id || "";
-  useEffect(() => {
-    fetch("/templates/index.json", { cache: "no-store" })
-      .then((r) => (r.ok && (r.headers.get("Content-Type") || "").includes("json") ? r.json() : []))
-      .then((list) => {
-        setTemplates(list);
-        if (list[0]) setForm((f) => (f.template ? f : { ...f, template: list[0].id, skin: defaultSkin(list[0]) }));
-      })
-      .catch(() => setTemplates([]));
-  }, []);
-  if (templates && !templates.length) return null;
-  const chosen = templates?.find((t) => t.id === form.template);
-  const skins = chosen?.skins || [];
-  return (
-    <section className="open-card cloud-import">
-      <SquaresFour size={28} />
-      <h3>從模板建立網站</h3>
-      <p>用模板開一個新的研究室網站，內容先放範例文字，老師再自己改。建立後要按「發布」才會公開。</p>
-      <form
-        className="cloud-form"
-        onSubmit={async (e) => {
-          e.preventDefault();
-          setBusy(true);
-          setError(null);
-          try {
-            const r = await p.cloudCalls.importSite({
-              template: form.template,
-              skin: form.skin || undefined,
-              slug: form.slug.trim(),
-              name: form.name.trim(),
-            });
-            await p.refreshCloud();
-            setForm((f) => ({ ...f, slug: "", name: "" }));
-            p.notify?.(`已用模板建立「${r.site.name}」，可以開始編輯了。`);
-          } catch (err) {
-            setError(err.message);
-          } finally {
-            setBusy(false);
-          }
-        }}
-      >
-        <label className="field">
-          <span>模板</span>
-          <select
-            value={form.template}
-            onChange={(e) => {
-              const t = templates.find((x) => x.id === e.target.value);
-              setForm((f) => ({ ...f, template: e.target.value, skin: defaultSkin(t) }));
-            }}
-            disabled={!templates}
-          >
-            {(templates || []).map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        {chosen?.description && skins.length <= 1 && <p className="small-note">{chosen.description}</p>}
-        {skins.length > 1 && (
-          <fieldset className="skin-choice">
-            <legend>版型（之後可以在「外觀」分頁換）</legend>
-            {skins.map((sk) => (
-              <label key={sk.id} className={"skin-option" + (form.skin === sk.id ? " selected" : "")}>
-                <input type="radio" name="skin" value={sk.id} checked={form.skin === sk.id} onChange={() => set("skin")(sk.id)} />
-                <span>
-                  <strong>{sk.name}</strong>
-                  <small>{sk.description}</small>
-                </span>
-              </label>
-            ))}
-          </fieldset>
-        )}
-        <Field label="研究室名稱" value={form.name} onChange={set("name")} placeholder="護理創新研究室" required />
-        <Field label="網址代稱（小寫英文、數字、連字號）" value={form.slug} onChange={set("slug")} placeholder="nursing-innovation" required />
-        <Button size="3" type="submit" disabled={busy || !form.template || !form.slug.trim() || !form.name.trim()}>
-          {busy ? "建立中…" : "建立網站"}
-        </Button>
-      </form>
-      {error && <span className="error-text small-note">{error}</span>}
-    </section>
-  );
-}
-
 function HomeTabs({ view, setView }) {
   return (
     <div className="segmented home-tabs" role="tablist" aria-label="首頁內容">
@@ -424,10 +407,28 @@ function CloudHome({ p, onSetPassword, setConfirm }) {
   const me = p.cloud.me;
   const [view, setView] = useState("sites");
   const [wizard, setWizard] = useState(false);
+  // 設計展示廊, and the design picked there for the wizard to start from.
+  const [gallery, setGallery] = useState(false);
+  const [startPack, setStartPack] = useState(null);
+  const mayBuild = !!(me.admin || me.build || me.canCreate);
   // A teacher with one site goes straight into it once per visit (the site
   // list is one click away from the editor's back arrow).
+  // 編輯這一頁 on the public site: open that site at that page and block.
+  const [asked] = useState(() => editRequest(location, history, true));
   useEffect(() => {
-    if (me.admin || me.build || me.sites.length !== 1 || p.busy) return;
+    if (!asked) return;
+    const site = me.sites.find((x) => x.slug === asked.slug);
+    try {
+      sessionStorage.setItem("labsite.autoopen", "1");
+    } catch {
+      /* private window */
+    }
+    if (!site) return p.notify?.(`這個帳號不能編輯「${asked.slug}」這個網站。請用該網站成員的帳號登入。`);
+    p.openCloud(site, asked.page, asked.section);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [me.email]);
+  useEffect(() => {
+    if (asked || me.admin || me.build || me.sites.length !== 1 || p.busy) return;
     try {
       if (sessionStorage.getItem("labsite.autoopen") === "1") return;
       sessionStorage.setItem("labsite.autoopen", "1");
@@ -465,10 +466,34 @@ function CloudHome({ p, onSetPassword, setConfirm }) {
           </p>
         </div>
         {me.admin && <HomeTabs view={view} setView={setView} />}
-        {(me.admin || me.build || me.canCreate) && <SiteWizard p={p} open={wizard} onClose={() => setWizard(false)} />}
+        {mayBuild && (
+          <SiteWizard
+            p={p}
+            open={wizard}
+            startPack={startPack}
+            onClose={() => {
+              setWizard(false);
+              setStartPack(null);
+            }}
+          />
+        )}
+        {mayBuild && (
+          <DesignGallery
+            p={p}
+            open={gallery}
+            onClose={() => setGallery(false)}
+            canWizard
+            canQuick={me.admin}
+            onStart={(id) => {
+              setStartPack(id);
+              setGallery(false);
+              setWizard(true);
+            }}
+          />
+        )}
       </div>
       {me.build && (
-        <BuildWelcome me={me} compact={me.sites.length > 0} onSetPassword={onSetPassword} onStart={() => setWizard(true)} />
+        <BuildWelcome me={me} compact={me.sites.length > 0} onSetPassword={onSetPassword} onStart={() => setWizard(true)} onBrowse={() => setGallery(true)} />
       )}
       {me.canCreate && !me.build && (
         <div className="message build-banner" role="status">
@@ -476,6 +501,9 @@ function CloudHome({ p, onSetPassword, setConfirm }) {
           <span>
             <strong>你的 Max 方案還可以再建立 {me.canCreate.left} 個網站</strong>，例如研究計畫或研討會的網站。用 AI 精靈回答幾個問題就好，AI 點數和主要網站共用。
           </span>
+          <Button size="2" variant="surface" color="gray" onClick={() => setGallery(true)}>
+            先看設計
+          </Button>
           <Button size="2" onClick={() => setWizard(true)}>
             再建立一個網站
           </Button>
@@ -529,17 +557,19 @@ function CloudHome({ p, onSetPassword, setConfirm }) {
               <BuildInviteCard p={p} />
             </details>
           )}
-          <details>
-            <summary>新增網站（直接用模板）</summary>
-            <TemplateCard p={p} />
-          </details>
+          <button type="button" className="admin-link" onClick={() => setGallery(true)}>
+            <span>
+              <SquaresFour size={16} /> 設計展示廊：看過每一套設計再開始
+            </span>
+            <span className="muted">6 套設計的實際樣子 → 用 AI 精靈建立，或直接用範例文字建立</span>
+          </button>
           <details>
             <summary>從 GitHub 匯入網站</summary>
             <ImportCard p={p} />
           </details>
           {me.via !== "access" && (
             <details>
-              <summary>產生登入連結</summary>
+              <summary>產生登入連結、撤銷還沒用過的連結</summary>
               <InviteCard p={p} />
             </details>
           )}

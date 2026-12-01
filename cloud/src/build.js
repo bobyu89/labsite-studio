@@ -37,12 +37,14 @@ export async function buildState(env, email, now = Date.now()) {
 }
 
 // One wizard AI request worth `points`: refused when the grant is missing, used or spent.
-export async function useBuildAi(env, email, points = 1, now = Date.now()) {
+// charge: false only checks. The API checks first and charges once the AI has
+// answered, so a request that failed (AI service down, refused) costs nothing.
+export async function useBuildAi(env, email, points = 1, now = Date.now(), charge = true) {
   const g = await readGrant(env, email);
   if (!g || g.siteId || !(g.expiresAt > now)) throw new RepoError(403, "只有管理者，或收到「建立網站」邀請的老師可以使用精靈。");
   if ((g.aiUsed || 0) + points > BUILD_POINTS)
     throw new RepoError(429, `精靈的 AI 點數（${BUILD_POINTS} 點）已經用完。可以直接建立網站，之後在編輯畫面再請 AI 助手修改；或請管理者重新邀請。`);
-  await setSetting(env, key(email), JSON.stringify({ ...g, aiUsed: (g.aiUsed || 0) + points }), email, now);
+  if (charge) await setSetting(env, key(email), JSON.stringify({ ...g, aiUsed: (g.aiUsed || 0) + points }), email, now);
 }
 
 export async function finishBuild(env, email, siteId, now = Date.now()) {

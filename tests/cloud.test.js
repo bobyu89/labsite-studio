@@ -563,6 +563,9 @@ test("API: permissions — sign-in required, teachers see and edit only their si
   assert.equal((await call("GET", "/api/me", { headers: { Origin: "https://evil.example" } })).status, 200, "reads are not blocked");
 });
 
+// The same database, with one setting taken away.
+const fakeEnvLike = (env) => ({ ...env, STUDIO_URL: "" });
+
 /* ================================================================ sites */
 test("public host: routes by path or subdomain and serves only the published version", async () => {
   assert.deepEqual(route(new URL("https://x.workers.dev/sung/en/"), {}), { slug: "sung", path: "en/", prefix: "/sung/" });
@@ -2140,6 +2143,175 @@ test("AI 助手的模型: Claude models by name, GPT and Gemini once their keys 
   assert.equal((await admin("PUT", "", { models: { allowed: [] } })).status, 400);
 });
 
+/* ============ v4.40 AI 服務拒絕連線時 */
+test("精靈的 AI: a refused or failed request costs the invited teacher nothing, and says which kind of failure it was", async () => {
+  const env = fakeEnv({ ANTHROPIC_API_KEY: "sk-ant-test" });
+  const plan = { name_en: "Elder Lab", pages: [{ page: "index", keep: true, purpose: "首頁" }], pack: "calm", pack_reason: "安靜", one_line: "一句話", style_words: "安靜", content: {} };
+  const ok = { json: { id: "m", type: "message", role: "assistant", model: "claude-opus-5-5", content: [{ type: "text", text: JSON.stringify(plan) }], stop_reason: "end_turn", stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 } } };
+  let reply = ok;
+  const app = createApp({ fetchImpl: scriptedFetch([["api.anthropic.com/v1/messages", () => reply]]) });
+  const call = (method, path, body, who = env) => app.request("http://localhost/api" + path, body === undefined ? { method } : jsonReq(method, body), who);
+  const he = { ...env, DEV_USER_EMAIL: "he@uni.edu.tw" };
+  const answers = { name: "高齡照護研究室", about: "我們研究高齡者的認知訓練與照顧者支持。" };
+  assert.equal((await call("POST", "/admin/build-invites", { email: "he@uni.edu.tw" })).status, 201);
+  const used = async () => (await (await call("GET", "/admin/build-invites")).json()).invites.find((x) => x.email === "he@uni.edu.tw").aiUsed;
+
+  // The AI service refuses the connection (for example by where it came from): 403.
+  reply = { status: 403, json: { type: "error", error: { type: "forbidden", message: "Request not allowed" } } };
+  let res = await call("POST", "/wizard/plan", answers, he);
+  assert.equal(res.status, 502);
+  assert.match((await res.json()).error, /AI 服務拒絕了這次連線.*403/);
+  assert.equal(await used(), 0, "nothing taken for a refused request");
+  // A key the service does not know: 401, a different message for the admin.
+  reply = { status: 401, json: { type: "error", error: { type: "authentication_error", message: "invalid x-api-key" } } };
+  res = await call("POST", "/wizard/plan", answers, he);
+  assert.equal(res.status, 500);
+  assert.match((await res.json()).error, /AI 金鑰無效/);
+  // The service is down.
+  reply = { status: 529, json: { type: "error", error: { type: "overloaded_error", message: "Overloaded" } } };
+  assert.equal((await call("POST", "/wizard/plan", answers, he)).status, 502);
+  assert.equal(await used(), 0, "seven failed tries would otherwise have cost 28 of the 120 points");
+
+  // It answers: now the 4 points are taken, once.
+  reply = ok;
+  res = await call("POST", "/wizard/plan", answers, he);
+  assert.equal(res.status, 200);
+  assert.equal(await used(), 4);
+  // Spent invitations are still refused before the AI is called.
+  const { useBuildAi, BUILD_POINTS } = await import("../cloud/src/build.js");
+  for (let i = 0; i < (BUILD_POINTS - 4) / 4; i++) await useBuildAi(env, "he@uni.edu.tw", 4);
+  assert.equal((await call("POST", "/wizard/plan", answers, he)).status, 429);
+  assert.equal(await used(), BUILD_POINTS);
+});
+
+/* ============ v4.39 編輯這一頁 */
+test("編輯這一頁: only a browser that came from the editor gets the button; other visitors get the page untouched", async () => {
+  const env = fakeEnv({ STUDIO_URL: "https://studio.example/" });
+  const site = await seed(env);
+  const get = (path, cookie) => serve(new Request("https://x.workers.dev" + path, cookie ? { headers: { Cookie: cookie } } : undefined), env);
+
+  // An ordinary visitor: exactly the published file, cacheable as before.
+  const plain = await get("/sung/");
+  assert.equal(await plain.text(), "<h1>首頁</h1>");
+  assert.equal(plain.headers.get("Cache-Control"), "public, max-age=0, must-revalidate");
+  const etag = plain.headers.get("ETag");
+
+  // From the editor's 看網站: a cookie for this site only, then on to the page itself.
+  const on = await get("/sung/?ls-edit=on&x=1");
+  assert.equal(on.status, 302);
+  assert.equal(on.headers.get("Location"), "/sung/?x=1");
+  assert.match(on.headers.get("Set-Cookie"), /^ls_edit=1; Path=\/sung\/; Max-Age=15552000; SameSite=Lax; Secure$/);
+
+  const mine = await get("/sung/", "a=b; ls_edit=1");
+  const html = await mine.text();
+  assert.ok(html.startsWith("<h1>首頁</h1>"));
+  assert.match(html, /href="https:\/\/studio\.example\/\?edit=sung&amp;page=index\.html"[^>]*>編輯這一頁<\/a>/);
+  assert.match(html, /href="\?ls-edit=off"/);
+  assert.notEqual(mine.headers.get("ETag"), etag, "a different page, so a different ETag");
+  assert.equal(mine.headers.get("Cache-Control"), "private, max-age=0, must-revalidate");
+  assert.equal(mine.headers.get("Vary"), "Cookie");
+  assert.equal((await serve(new Request("https://x.workers.dev/sung/", { headers: { Cookie: "ls_edit=1", "If-None-Match": mine.headers.get("ETag") } }), env)).status, 304);
+  assert.equal((await serve(new Request("https://x.workers.dev/sung/", { headers: { Cookie: "ls_edit=1", "If-None-Match": etag } }), env)).status, 200, "the plain copy in the browser cache is not reused");
+  // Other files, and a cookie that only looks similar, are untouched.
+  assert.equal(await (await get("/sung/css/main.css", "ls_edit=1")).text(), await (await get("/sung/css/main.css")).text());
+  assert.equal(await (await get("/sung/", "xls_edit=1; ls_edit=10")).text(), "<h1>首頁</h1>");
+
+  // The editor's own visits are not counted.
+  const views = async () => Number((await env.DB.prepare("SELECT COALESCE(SUM(views), 0) AS n FROM page_views WHERE site_id = ?").bind(site.id).first())?.n || 0);
+  const before = await views();
+  await get("/sung/", "ls_edit=1");
+  assert.equal(await views(), before);
+
+  // × turns it off; without the editor's address there is no button at all.
+  const off = await get("/sung/en/?ls-edit=off", "ls_edit=1");
+  assert.match(off.headers.get("Set-Cookie"), /^ls_edit=; Path=\/sung\/; Max-Age=0;/);
+  assert.equal(await (await serve(new Request("https://x.workers.dev/sung/", { headers: { Cookie: "ls_edit=1" } }), fakeEnvLike(env))).text(), "<h1>首頁</h1>");
+});
+
+test("編輯這一頁: the editor reads where to open from its address, and nothing odd gets through", async () => {
+  const { editRequest, withEditButton } = await import("../src/site/cloud.js");
+  const at = (search) => ({ pathname: "/", search, hash: "" });
+  let replaced = null;
+  const hist = { replaceState: (_s, _t, url) => (replaced = url) };
+  assert.equal(editRequest(at(""), hist), null);
+  assert.deepEqual(editRequest(at("?edit=sung-lab&page=en%2Fmembers.html&sec=3&keep=1"), hist, true), { slug: "sung-lab", page: "en/members.html", section: 3 });
+  assert.equal(replaced, "/?keep=1", "taken out of the address bar");
+  assert.deepEqual(editRequest(at("?edit=sung&page=../../etc/passwd&sec=-2"), hist), { slug: "sung", page: "index.html", section: 0 });
+  assert.deepEqual(editRequest(at("?edit=sung&page=/abs.html&sec=abc"), hist), { slug: "sung", page: "index.html", section: 0 });
+  assert.equal(editRequest(at("?edit=Bad%20Slug"), hist), null);
+  assert.equal(withEditButton("https://x/sung/"), "https://x/sung/?ls-edit=on");
+  assert.equal(withEditButton(null), null);
+});
+
+/* ============ v4.38 撤銷還沒用過的登入連結 */
+test("撤銷登入連結: admin lists unused links and revokes one; a revoked link no longer signs in", async () => {
+  const env = fakeEnv({ DEV_AUTH: "off" });
+  const sung = await seed(env);
+  await addMember(env, sung.id, "teacher@lab.tw", "admin@lab.tw");
+  const app = createApp({ fetchImpl: scriptedFetch([]) });
+  const req = (method, path, { body, cookie } = {}) =>
+    app.fetch(
+      new Request("https://studio.example" + path, {
+        method,
+        headers: { ...(body ? { "Content-Type": "application/json" } : {}), ...(cookie ? { Cookie: cookie } : {}), ...(method !== "GET" ? { Origin: "https://studio.example" } : {}) },
+        body: body ? JSON.stringify(body) : undefined,
+      }),
+      env,
+    );
+  const s = await import("../cloud/src/sessions.js");
+  const signIn = async (email) => {
+    const { token } = await s.createInvite(env, email, "cli");
+    return (await req("POST", "/api/login", { body: { invite: token } })).headers.get("Set-Cookie").split(";")[0];
+  };
+  const admin = await signIn("admin@lab.tw");
+  const teacher = await signIn("teacher@lab.tw");
+  const list = async () => (await (await req("GET", "/api/admin/invites", { cookie: admin })).json()).invites;
+  assert.deepEqual(await list(), [], "used links are not listed");
+
+  // Three links out: one for the teacher, one that never expires in practice, one device link.
+  const sent = await (await req("POST", "/api/invites", { cookie: admin, body: { email: "teacher@lab.tw" } })).json();
+  const forever = await s.createInvite(env, "old@lab.tw", "admin@lab.tw", Date.now(), 80 * 365 * 24 * 3600 * 1000);
+  await req("POST", "/api/invites/self", { cookie: admin, body: {} });
+  await s.createInvite(env, "gone@lab.tw", "admin@lab.tw", Date.now() - s.INVITE_TTL - 1000);
+  const open = await list();
+  assert.deepEqual(open.map((x) => [x.email, x.kind]).sort(), [["admin@lab.tw", "device"], ["old@lab.tw", "invite"], ["teacher@lab.tw", "invite"]], "expired links are not listed");
+  assert.ok(open.every((x) => /^[0-9a-f]{64}$/.test(x.id) && x.expiresAt > Date.now() && x.createdAt));
+  const sentToken = new URL(sent.url).searchParams.get("invite");
+  assert.ok(!open.some((x) => x.id === sentToken || x.id === forever.token), "the list never holds a working link");
+
+  // Only an admin; signed out is 401.
+  const mine = open.find((x) => x.email === "teacher@lab.tw");
+  assert.equal((await req("GET", "/api/admin/invites", { cookie: teacher })).status, 403);
+  assert.equal((await req("DELETE", "/api/admin/invites/" + mine.id, { cookie: teacher })).status, 403);
+  assert.equal((await req("GET", "/api/admin/invites")).status, 401);
+  assert.equal((await req("DELETE", "/api/admin/invites/" + mine.id)).status, 401);
+
+  // 撤銷: gone from the list, and the link no longer signs in. The others still work.
+  const after = await req("DELETE", "/api/admin/invites/" + mine.id, { cookie: admin });
+  assert.equal(after.status, 200);
+  assert.deepEqual((await after.json()).invites.map((x) => x.email).sort(), ["admin@lab.tw", "old@lab.tw"]);
+  assert.equal((await req("POST", "/api/login", { body: { invite: sentToken } })).status, 401);
+  assert.equal((await req("DELETE", "/api/admin/invites/" + mine.id, { cookie: admin })).status, 404, "twice");
+  assert.equal((await req("DELETE", "/api/admin/invites/not-a-link", { cookie: admin })).status, 404);
+  assert.equal((await req("GET", "/api/me", { cookie: teacher })).status, 200, "someone already signed in stays signed in");
+  const oldId = (await list()).find((x) => x.email === "old@lab.tw").id;
+  assert.equal((await req("DELETE", "/api/admin/invites/" + oldId, { cookie: admin })).status, 200);
+  assert.equal(await s.redeemInvite(env, forever.token), null);
+
+  // A used link cannot be "revoked" (nothing to do), and stays out of the list.
+  const used = await s.createInvite(env, "teacher@lab.tw", "admin@lab.tw");
+  const usedId = (await list()).find((x) => x.email === "teacher@lab.tw").id;
+  assert.ok(await s.redeemInvite(env, used.token));
+  assert.equal(await s.revokeInvite(env, usedId), false);
+
+  // Cancelling an invitation to build a site takes its unopened link with it.
+  const build = await (await req("POST", "/api/admin/build-invites", { cookie: admin, body: { email: "new@uni.edu.tw" } })).json();
+  assert.ok((await list()).some((x) => x.email === "new@uni.edu.tw"));
+  assert.equal((await req("DELETE", "/api/admin/build-invites/" + encodeURIComponent("new@uni.edu.tw"), { cookie: admin })).status, 200);
+  assert.ok(!(await list()).some((x) => x.email === "new@uni.edu.tw"));
+  assert.equal((await req("POST", "/api/login", { body: { invite: new URL(build.url).searchParams.get("invite") } })).status, 401);
+});
+
 /* ============ v4.33 邀請老師自己建立網站 */
 test("邀請老師建立網站: a link and one wizard site for an invited teacher; a few AI requests; admin sees and cancels", async () => {
   const { readdirSync, readFileSync, statSync } = await import("node:fs");
@@ -2205,8 +2377,10 @@ test("邀請老師建立網站: a link and one wizard site for an invited teache
   assert.equal((await call("POST", "/wizard/plan", answers, he)).status, 503);
   await call("PUT", "/admin/ai", { key: TEST_KEY });
   assert.equal((await call("POST", "/wizard/plan", answers, he)).status, 200);
-  assert.equal((await call("POST", "/wizard/themes", { description: "溫和、安靜" }, he)).status, 502, "the canned plan is not a theme: AI error, still counted");
-  assert.equal((await (await call("GET", "/me", undefined, he)).json()).build.aiLeft, 114, "a plan is 4 points, colours 2");
+  assert.equal((await call("POST", "/wizard/themes", { description: "溫和、安靜" }, he)).status, 502, "the canned plan is not a theme: an AI error, which costs nothing");
+  assert.equal((await (await call("GET", "/me", undefined, he)).json()).build.aiLeft, 116, "a plan is 4 points; the failed colours request took none");
+  // (A colours request that worked would have taken 2 points.)
+  await (await import("../cloud/src/build.js")).useBuildAi(env, "he@uni.edu.tw", 2);
   for (let i = 0; i < 28; i++) await call("POST", "/wizard/plan", answers, he);
   const spent = await call("POST", "/wizard/plan", answers, he);
   assert.equal(spent.status, 429, "2 points left is not enough for a plan");
@@ -2231,7 +2405,7 @@ test("邀請老師建立網站: a link and one wizard site for an invited teache
   // The admin sees what became of each invitation, and can take one back.
   await call("POST", "/admin/build-invites", { email: "lin@uni.edu.tw" });
   const list = (await (await call("GET", "/admin/build-invites")).json()).invites;
-  assert.deepEqual(list.map((x) => [x.email, x.state, x.aiUsed]).sort(), [["he@uni.edu.tw", "built", 120], ["lin@uni.edu.tw", "waiting", 0]]);
+  assert.deepEqual(list.map((x) => [x.email, x.state, x.aiUsed]).sort(), [["he@uni.edu.tw", "built", 118], ["lin@uni.edu.tw", "waiting", 0]]);
   assert.equal(list.find((x) => x.state === "built").siteId, site.id);
   assert.equal((await call("DELETE", "/admin/build-invites/" + encodeURIComponent("lin@uni.edu.tw"), undefined, he)).status, 403);
   const left = (await (await call("DELETE", "/admin/build-invites/" + encodeURIComponent("lin@uni.edu.tw"))).json()).invites;

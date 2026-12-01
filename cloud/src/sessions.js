@@ -116,6 +116,37 @@ export async function createInvite(env, email, createdBy, now = Date.now(), ttl 
   return { token, expiresAt };
 }
 
+// 還沒用過的登入連結 (admins): the links that would still sign someone in,
+// newest first. The id is the stored hash, which cannot be turned back into a link.
+export async function openInvites(env, now = Date.now()) {
+  const { results } = await env.DB.prepare(
+    "SELECT token_hash, email, created_by, created_at, expires_at FROM invites WHERE used_at IS NULL AND expires_at > ? ORDER BY created_at DESC LIMIT 200",
+  )
+    .bind(now)
+    .all();
+  return results.map((r) => ({
+    id: r.token_hash,
+    email: r.email,
+    by: r.created_by,
+    kind: r.created_by === r.email ? "device" : "invite",
+    createdAt: r.created_at,
+    expiresAt: r.expires_at,
+  }));
+}
+
+// 撤銷: the link stops working at once. A link already used is left alone (the
+// session it started is not this link's business). → whether one was revoked.
+export async function revokeInvite(env, id) {
+  if (typeof id !== "string" || !/^[0-9a-f]{64}$/.test(id)) return false;
+  const r = await env.DB.prepare("DELETE FROM invites WHERE token_hash = ? AND used_at IS NULL").bind(id).run();
+  return r.meta.changes === 1;
+}
+// Every unused link made for one email. → how many.
+export async function revokeInvitesFor(env, email) {
+  const r = await env.DB.prepare("DELETE FROM invites WHERE email = ? AND used_at IS NULL").bind(String(email).trim().toLowerCase()).run();
+  return r.meta.changes;
+}
+
 // → { email, session, expiresAt } or null (unknown, used or expired link).
 export async function redeemInvite(env, token, now = Date.now()) {
   if (typeof token !== "string" || !/^[0-9a-f]{64}$/.test(token)) return null;
