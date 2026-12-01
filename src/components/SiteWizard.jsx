@@ -2,7 +2,7 @@
 //   1 認識研究室  answers about the lab (the prompt the AI works from), which
 //                 also become the lab profile (研究室檔案, labProfile.js)
 //   2 網站結構    the lab in one sentence, which pages, what each will do
-//   3 風格        one of six style packs (stylePacks.js), the AI's pick first;
+//   3 風格        one of the style packs (stylePacks.js), the AI's pick first;
 //                 other colours on request
 //   4 內容初稿    every sentence of the template rewritten for this lab
 //   5 建立        the site is made, opened, and the tour takes over

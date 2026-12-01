@@ -26,8 +26,8 @@ const bundle = { id: "basic", name: "導引", files };
 // A design's layout: its skin's stylesheet (the template's own for the skin it ships with).
 const skinCss = (skin) => (files.find((f) => f.path === `labsite/skins/${skin}/site.css`) || files.find((f) => f.path === "css/site.css")).text;
 
-test("設計展示廊: each of the six designs previews every page, in its own layout and colours", () => {
-  assert.equal(STYLE_PACKS.length, 6);
+test("設計展示廊: each of the eleven designs previews every page, in its own layout and colours", () => {
+  assert.equal(STYLE_PACKS.length, 11);
   const homes = new Set();
   for (const pack of STYLE_PACKS) {
     for (const [page] of GALLERY_PAGES) {
@@ -41,7 +41,7 @@ test("設計展示廊: each of the six designs previews every page, in its own l
     assert.ok(designPreview(bundle, pack).includes(skinCss(pack.skin).slice(0, 200)), pack.id + ": the skin's stylesheet");
     homes.add(designPreview(bundle, pack));
   }
-  assert.equal(homes.size, 6, "no two designs look the same");
+  assert.equal(homes.size, 11, "no two designs look the same");
   assert.equal(designPreview(bundle, STYLE_PACKS[0], "no-such-page.html"), null);
   assert.equal(designPreview(null, STYLE_PACKS[0]), null);
   assert.ok(!designPreview(bundle, STYLE_PACKS[0]).includes("labsiteShot"), "the full-size view does not report");

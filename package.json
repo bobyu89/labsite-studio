@@ -8,6 +8,7 @@
     "dev:cloud": "vite --host 127.0.0.1 --port 4180 --strictPort --mode cloud",
     "build": "vite build",
     "test": "node --test tests/*.test.js",
+    "skins": "node tools/build-skins.js",
     "test:e2e": "node --test tests/e2e-github.test.js",
     "test:browsers": "node tests/browsers/editor.mjs",
     "test:sites": "node tests/browsers/sites.mjs"

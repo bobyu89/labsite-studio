@@ -4,6 +4,8 @@ import assert from "node:assert/strict";
 import { parseSkins, loadSkins, readSkin, themeForSkin, withCurrent, skinFile } from "../src/site/skins.js";
 import { readTheme, contrastIssues } from "../src/site/themes.js";
 import { bundleTemplates } from "../tools/bundle-templates.js";
+import { BUILT_SKINS, buildSkin, builtPath } from "../tools/build-skins.js";
+import { readFileSync } from "node:fs";
 
 test("parseSkins: validated manifest, current must be listed", () => {
   const s = parseSkins(JSON.stringify({ version: 1, current: "b", skins: [{ id: "a", name: "A" }, { id: "b" }, { id: "Bad" }, { id: "a" }] }));
@@ -66,5 +68,20 @@ test("every skin carries the same motion block and a --motion token", () => {
     assert.ok(blocks.every(Boolean), "each skin has the motion block");
     assert.ok(blocks.every((b) => b === blocks[0]), "motion blocks are identical");
     for (const s of skins) assert.ok(["none", "subtle", "lively"].includes(readTheme(files.get(skinFile(s.id, "theme.css"))).vars["--motion"]), s.id);
+  }
+});
+
+test("the five built skins are what tools/build-skins.js makes from their sources (npm run skins)", () => {
+  assert.deepEqual(BUILT_SKINS, ["portrait", "wordmark", "pulse", "airy", "grove"]);
+  const listed = parseSkins(readFileSync(new URL("../templates/basic/labsite/skins.json", import.meta.url), "utf8")).skins.map((s) => s.id);
+  for (const id of BUILT_SKINS) {
+    assert.ok(listed.includes(id), id + " is listed");
+    const css = readFileSync(builtPath(id), "utf8");
+    assert.equal(css, buildSkin(id), id + ": run `npm run skins` after editing tools/skins/");
+    // Shared parts first, then the skin's own rules, so its rules win.
+    assert.ok(css.indexOf(".site-footer {") < css.indexOf(`this skin: ${id}`), id);
+    // The opening view is laid out for phones too, and nothing is sized in px type.
+    assert.match(css.slice(css.indexOf(`this skin: ${id}`)), /@media \(max-width: 860px\)/, id + " narrow layout");
+    assert.doesNotMatch(css, /font-size:\s*\d+px/, id + ": type is sized in rem");
   }
 });

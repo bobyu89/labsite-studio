@@ -34,6 +34,7 @@ import { PasswordLoginForm, PasswordDialog, PasswordButton } from "../components
 import AiSettings from "../components/AiSettings";
 import DesignGallery from "../components/DesignGallery";
 import { editRequest, withEditButton } from "../site/cloud.js";
+import { STYLE_PACKS } from "../site/stylePacks.js";
 
 const fmt = (t) => (t ? new Intl.DateTimeFormat("zh-TW", { dateStyle: "medium", timeStyle: "short" }).format(t) : "");
 
@@ -566,7 +567,7 @@ function CloudHome({ p, onSetPassword, setConfirm }) {
             <span>
               <SquaresFour size={16} /> 設計展示廊：看過每一套設計再開始
             </span>
-            <span className="muted">6 套設計的實際樣子 → 用 AI 精靈建立，或直接用範例文字建立</span>
+            <span className="muted">{STYLE_PACKS.length} 套設計的實際樣子 → 用 AI 精靈建立，或直接用範例文字建立</span>
           </button>
           <details>
             <summary>從 GitHub 匯入網站</summary>

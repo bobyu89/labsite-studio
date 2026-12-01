@@ -1,0 +1,30 @@
+/* Theme tokens for the 留白 (airy) skin. Same variable names as every
+   skin, so a lab's colours can be carried across; fonts are loaded here. */
+@import url("https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=DM+Sans:wght@400;500;600;700&display=swap");
+
+/* Paper white and black. Colour is nearly absent: the zone colours appear
+   only as dots, and a soft orange (--mark) as the focus ring. */
+:root {
+  --zone-research: #a2541a;
+  --zone-team: #3d5a80;
+  --zone-publications: #5c5c5a;
+  --zone-join: #1f1f1f;
+  --on-zone: #ffffff;
+  --on-join: #ffffff;
+
+  /* Keyboard focus ring. */
+  --mark: #e8894a;
+
+  --ink: #121212;
+  --ink-soft: #5a5a58;
+  --wall: #f6f6f4;
+  --plate: #ffffff;
+  --rule: #dcdcd8;
+
+  --font: "DM Sans", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif;
+  /* How much the site moves: none, subtle or lively. Visitors who ask their
+     system for reduced motion always get none. */
+  --motion: subtle;
+  --radius: 14px;
+  --max: 1240px;
+}

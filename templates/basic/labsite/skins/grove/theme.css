@@ -1,0 +1,32 @@
+/* Theme tokens for the 林間 (grove) skin. Same variable names as every
+   skin, so a lab's colours can be carried across; fonts are loaded here. */
+@import url("https://fonts.googleapis.com/css2?family=Noto+Serif+TC:wght@500;600;700&family=Noto+Sans+TC:wght@400;500;700&family=Cormorant+Garamond:wght@500;600;700&family=Figtree:wght@400;500;600&display=swap");
+
+/* Cream paper, deep forest ink and sage greens; bronze (--mark) for the
+   focus ring. Nothing bright, nothing sharp. */
+:root {
+  --zone-research: #3f6b4a;
+  --zone-team: #556b3a;
+  --zone-publications: #7a5a2e;
+  --zone-join: #2f4a38;
+  --on-zone: #ffffff;
+  --on-join: #ffffff;
+
+  /* Keyboard focus ring. */
+  --mark: #b98a3e;
+
+  --ink: #1f2d22;
+  --ink-soft: #4d5b4e;
+  --wall: #f1efe4;
+  --plate: #fbfaf4;
+  --rule: #d8d5c5;
+
+  /* Reading text in a soft sans; headings in the serif display face. */
+  --font: "Figtree", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif;
+  --font-display: "Cormorant Garamond", "Noto Serif TC", "PingFang TC", "Microsoft JhengHei", serif;
+  /* How much the site moves: none, subtle or lively. Visitors who ask their
+     system for reduced motion always get none. */
+  --motion: subtle;
+  --radius: 18px;
+  --max: 1200px;
+}

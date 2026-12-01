@@ -1,0 +1,30 @@
+/* Theme tokens for the 脈動 (pulse) skin. Same variable names as every
+   skin, so a lab's colours can be carried across; fonts are loaded here. */
+@import url("https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap");
+
+/* White with warm tints. Each zone colour tints its own tile on the home
+   page; coral (--mark) draws the heartbeat line and the focus ring. */
+:root {
+  --zone-research: #b83a26;
+  --zone-team: #5546ad;
+  --zone-publications: #0f6f68;
+  --zone-join: #a8325a;
+  --on-zone: #ffffff;
+  --on-join: #ffffff;
+
+  /* The heartbeat line and keyboard focus. */
+  --mark: #f0624d;
+
+  --ink: #17161c;
+  --ink-soft: #55525e;
+  --wall: #f6f2f0;
+  --plate: #ffffff;
+  --rule: #e3dcd8;
+
+  --font: "Plus Jakarta Sans", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif;
+  /* How much the site moves: none, subtle or lively. Visitors who ask their
+     system for reduced motion always get none. */
+  --motion: subtle;
+  --radius: 16px;
+  --max: 1200px;
+}

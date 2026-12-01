@@ -1,0 +1,30 @@
+/* Theme tokens for the 人像 (portrait) skin. Same variable names as every
+   skin, so a lab's colours can be carried across; fonts are loaded here. */
+@import url("https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Hanken+Grotesk:wght@400;500;600;700&display=swap");
+
+/* Warm studio grey and off-white, like a portrait backdrop. The zone colours
+   are quiet earth tones, used only as small dots and labels. */
+:root {
+  --zone-research: #6b5a47;
+  --zone-team: #46586a;
+  --zone-publications: #7a4a3a;
+  --zone-join: #3d3936;
+  --on-zone: #ffffff;
+  --on-join: #ffffff;
+
+  /* Keyboard focus ring. */
+  --mark: #c9a27a;
+
+  --ink: #1c1b1a;
+  --ink-soft: #57534e;
+  --wall: #e9e6e1;
+  --plate: #f7f5f2;
+  --rule: #d1ccc4;
+
+  --font: "Hanken Grotesk", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif;
+  /* How much the site moves: none, subtle or lively. Visitors who ask their
+     system for reduced motion always get none. */
+  --motion: subtle;
+  --radius: 6px;
+  --max: 1240px;
+}

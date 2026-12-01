@@ -1711,7 +1711,7 @@ test("建立網站精靈: AI plan from the answers (admin only), then a site bui
   assert.match(sent.messages[0].content, /研究室中文名稱：高齡照護研究室[\s\S]*研究主題：失智症照護/);
   assert.deepEqual([got.name_en, got.pack, got.skin, got.one_line, got.fill.lede.zh, got.fill.area2_tag3.en], ["Elder Care Nursing Lab", "journal", "journal", "我們研究長輩的照護，讓家人照顧得更久。", "讓長輩被好好照顧", "Tag 23"]);
   assert.match(sent.system, /<design_standard>[\s\S]*\[W-01\][\s\S]*\[A-04\]/, "the plan follows the design standard");
-  assert.deepEqual(sent.output_config.format.schema.properties.pack.enum, ["clinical", "journal", "community", "atlas", "signals", "calm"]);
+  assert.deepEqual(sent.output_config.format.schema.properties.pack.enum, ["clinical", "journal", "community", "atlas", "signals", "calm", "people", "poster", "carepulse", "minimal", "grove"]);
   assert.equal(got.pages.find((x) => x.page === "publications").keep, false);
 
   const res = await app.request(

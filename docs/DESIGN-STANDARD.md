@@ -199,6 +199,13 @@
 | 圖譜精準 Anatomical Atlas | 重症、生理、生物標記、實驗室研究 | atlas | IBM Plex Sans | 精確、寫量化結果（樣本數、效果量、追蹤時間）；生理與統計名詞保留英文。 |
 | 數據訊號 Data & Signals | 護理資訊、AI、穿戴裝置、大數據 | guide | Manrope | 具體：工具或模型名稱、用在哪裡、效果多少；寫到 AI 時一併寫限制與倫理。 |
 | 靜心照護 Quiet Care | 精神衛生、安寧緩和、心理支持、哀傷 | journal | Fraunces | 溫柔、尊重、短句；以人為本的語言（person-first），不用戰鬥比喻。 |
+| 人物為先 People First | 以主持人和團隊為主角的研究室、臨床導師、質性與敘事研究 | portrait | Hanken Grotesk | 從人說起：誰在這裡、在做什麼；句子完整、不急；職稱寫法前後一致。 |
+| 大字海報 Big Wordmark | 公共衛生、環境與健康、跨領域研究群、名稱簡短好記的研究室 | wordmark | Barlow＋Barlow Condensed | 短、直接、名詞開頭；一句話講一件事；數字和年份寫清楚。 |
+| 照護脈動 Care Pulse | 臨床照護、照護協調、病人安全、遠距與居家照護 | pulse | Plus Jakarta Sans | 親切但精確：先說對病人和照護者有什麼幫助，再說怎麼做；每段不超過 3 句。 |
+| 極簡留白 Quiet Minimal | 護理教育、研究方法、理論與哲學、剛成立的研究室 | airy | DM Sans | 少而準：每一句都有資訊；不用形容詞堆疊；條列不超過 4 點。 |
+| 林間靜養 Quiet Grove | 身心健康、睡眠、正念與壓力調適、療癒環境、健康促進 | grove | Figtree＋Cormorant Garamond | 放慢：短句、留呼吸；以人為本的語言；說感受時也說依據。 |
+
+後五包（v4.44）的版型共用一份基礎樣式：`tools/skins/base.css` 加各自的 `tools/skins/<版型>.css`，由 `npm run skins` 組成 `templates/basic/labsite/skins/<版型>/site.css`。要改這五個版型，改 `tools/skins/` 再重組，不要直接改組好的檔案（`tests/skins.test.js` 會比對）。
 
 每一包都通過模板的對比檢查（4.5:1），而且套用到版型後，發布前檢查的設計規範項目都是零（`tests/design.test.js`）。
 
