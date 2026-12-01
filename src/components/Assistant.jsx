@@ -6,7 +6,8 @@
 // columns.
 import React, { useEffect, useRef, useState } from "react";
 import { Button } from "@radix-ui/themes";
-import { Check, WarningCircle, ArrowCounterClockwise, MapPin, X } from "@phosphor-icons/react";
+import { Check, WarningCircle, ArrowCounterClockwise, MapPin, X, DotsSixVertical } from "@phosphor-icons/react";
+import { useDragReorder } from "../hooks/useDragReorder";
 import { editHtml } from "../site/page.js";
 import { previewCitation } from "../site/quickAdd.js";
 import { readNews } from "../site/news.js";
@@ -290,11 +291,12 @@ export default function Assistant({ p, selected, sections = [], sectionCount = s
   // any, goes with it as the teacher's own note.
   async function send(message, command = null, extra = {}) {
     const ask = message.trim();
-    if ((!command && ask.length < 2) || busy) return;
+    if ((!command && ask.length < 2) || busy) return false;
     const cmd = command ? COMMANDS.find((c) => c.id === command) : null;
-    if (!cmd && blanksIn(ask) && !blankWarn) {
+    // ［　］ left in a typed request is asked about once; in 標註 the words are the teacher's own.
+    if (!cmd && !extra.commentIds && blanksIn(ask) && !blankWarn) {
       setBlankWarn(true);
-      return;
+      return false;
     }
     setBlankWarn(false);
     onOpen?.();
@@ -315,8 +317,10 @@ export default function Assistant({ p, selected, sections = [], sectionCount = s
       const cards = resolveChanges(r.changes, index, { siteText, labelOf: p.labelOf, theme: p.theme }).map((c) => ({ ...c, id: nextId.current++, state: null }));
       setRemaining(r.remaining ?? null);
       setTurns((t) => [...t, { id: nextId.current++, role: "assistant", text: r.reply, cards, model: r.model, modelName: r.modelName, auto: model === AUTO, ...extra }]);
+      return true;
     } catch (e) {
       setTurns((t) => [...t, { id: nextId.current++, role: "assistant", text: e.message, error: true, cards: [] }]);
+      return false;
     } finally {
       setBusy(false);
       setLive("");
@@ -480,14 +484,28 @@ export default function Assistant({ p, selected, sections = [], sectionCount = s
     putNotes(
       [...pageNotes, ...openComments.map((c) => ({ id: nextId.current++, section: sectionOf(c, sections), anchor: sections[sectionOf(c, sections)]?.title || "", text: String(c.body).slice(0, NOTE_LENGTH), commentId: c.id }))].slice(0, MAX_NOTES),
     );
-  const sendNotes = () => {
+  // The list is emptied only once the assistant has answered: a failed request keeps every note.
+  const sendNotes = async () => {
     if (!pageNotes.length || busy) return;
     const list = pageNotes;
-    putNotes([]);
-    send(notesMessage(list.map((n) => ({ section: n.section, title: titleOf(n.section), text: n.text }))), null, { commentIds: list.map((n) => n.commentId).filter(Boolean) });
+    const page = p.current;
+    const sent = new Set(list.map((n) => n.id));
+    const ok = await send(notesMessage(list.map((n) => ({ section: n.section, title: titleOf(n.section), text: n.text }))), null, { commentIds: list.map((n) => n.commentId).filter(Boolean) });
+    if (ok) setNotes((all) => ({ ...all, [page]: (all[page] || []).filter((n) => !sent.has(n.id)) }));
   };
+  // 拖拉排序: the order of the notes is the order of the numbers on the page and in the request.
+  const noteList = useRef(null);
+  const [moved, setMoved] = useState("");
+  const moveNote = (from, to) => {
+    if (to < 0 || to >= pageNotes.length || to === from) return;
+    const next = [...pageNotes];
+    next.splice(to, 0, next.splice(from, 1)[0]);
+    putNotes(next);
+    setMoved(`「${next[to].text.slice(0, 20)}」移到第 ${to + 1} 項，共 ${next.length} 項`);
+  };
+  const noteDrag = useDragReorder(noteList, moveNote, { hold: true });
   // Numbered pins on the annotated blocks in the preview.
-  const pinKey = notesOpen ? pageNotes.map((n) => n.section).join(",") : "";
+  const pinKey = notesOpen ? pageNotes.map((n) => n.id + ":" + n.section).join(",") : "";
   useEffect(() => {
     onPins?.(notesOpen ? pageNotes.map((n, i) => ({ id: "s" + n.section, n: i + 1 })) : []);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -505,7 +523,12 @@ export default function Assistant({ p, selected, sections = [], sectionCount = s
   // 全部套用: one after another, each checked against the page as it is
   // by then; a proposal that no longer fits says so on its own card.
   async function applyAll(turn) {
-    for (const card of turn.cards) if (card.ok && !card.state) await apply(turn.id, card);
+    for (const card of turn.cards) {
+      if (!card.ok || card.state) continue;
+      await apply(turn.id, card);
+      // Let the page take this change in before the next proposal notes what it started from (還原這次修改).
+      await new Promise((r) => setTimeout(r, 60));
+    }
   }
 
   const form = (
@@ -666,9 +689,30 @@ export default function Assistant({ p, selected, sections = [], sectionCount = s
           </summary>
           <p className="small-note">在預覽點要改的區塊，下面寫一句要怎麼改，按「加入」。全部標好再一次送出，助手會逐項提出修改。</p>
           {pageNotes.length > 0 && (
-            <ol className="ai-note-list">
+            <ol className="ai-note-list" ref={noteList} data-list>
               {pageNotes.map((n, i) => (
-                <li key={n.id}>
+                <li key={n.id} data-row className={noteDrag.rowClass(i, pageNotes.length).trim()}>
+                  {pageNotes.length > 1 ? (
+                    <button
+                      type="button"
+                      className="drag-handle ai-note-handle"
+                      aria-label={`第 ${i + 1} 項「${n.text.slice(0, 20)}」：拖曳，或按上下方向鍵調整順序`}
+                      title="拖曳調整順序（鍵盤：上下方向鍵）"
+                      onPointerDown={(e) => noteDrag.start(e, i)}
+                      onKeyDown={(e) => {
+                        if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+                        e.preventDefault();
+                        const to = i + (e.key === "ArrowUp" ? -1 : 1);
+                        moveNote(i, to);
+                        // Focus stays with the note that moved.
+                        requestAnimationFrame(() => noteList.current?.querySelectorAll(".ai-note-handle")[Math.max(0, Math.min(pageNotes.length - 1, to))]?.focus());
+                      }}
+                    >
+                      <DotsSixVertical size={16} weight="bold" />
+                    </button>
+                  ) : (
+                    <span />
+                  )}
                   <span className="ai-pin">{i + 1}</span>
                   <span className="ai-note-body">
                     <button type="button" className="text-link" onClick={() => p.setSelected(n.section)} title="在預覽裡找到這個區塊">
@@ -684,6 +728,9 @@ export default function Assistant({ p, selected, sections = [], sectionCount = s
               ))}
             </ol>
           )}
+          <span className="sr-only" role="status" aria-live="polite">
+            {moved}
+          </span>
           {pageNotes.length < MAX_NOTES ? (
             <form
               className="ai-note-add"

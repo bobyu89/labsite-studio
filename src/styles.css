@@ -9791,8 +9791,9 @@ button.pi-source:hover:not(:disabled) {
   gap: 6px;
 }
 .ai-note-list li {
+  position: relative;
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-columns: 20px auto minmax(0, 1fr) auto;
   gap: 8px;
   align-items: start;
   font-size: 13.5px;
@@ -9875,9 +9876,30 @@ button.pi-source:hover:not(:disabled) {
   position: fixed;
   inset: 0;
   z-index: 64;
+  background: var(--g-bg);
+  color: var(--g-ink);
+}
+/* A native modal <dialog> filling the window (the browser's own box is a centred card). */
+dialog.gallery {
+  width: 100vw;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overscroll-behavior: contain;
+}
+dialog.gallery[open] {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
-  background: var(--g-bg);
+}
+dialog.gallery::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+  background: #131210;
+}
+.gallery-gate {
   color: var(--g-ink);
 }
 .gallery-head {
@@ -10251,4 +10273,44 @@ button.pi-source:hover:not(:disabled) {
 }
 .recent-errors-meta {
   font-size: 13px;
+}
+
+/* 標註: 拖拉排序 */
+.ai-note-handle {
+  width: 20px;
+  min-height: 22px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.ai-note-handle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+  border-radius: 2px;
+}
+.ai-note-list:has(.dragging),
+.ai-note-list:has(.dragging) * {
+  cursor: grabbing;
+}
+.ai-note-list li.dragging {
+  opacity: 0.45;
+}
+.ai-note-list li.drop-before::before,
+.ai-note-list li.drop-after::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: var(--accent);
+}
+.ai-note-list li.drop-before::before {
+  top: -4px;
+}
+.ai-note-list li.drop-after::after {
+  bottom: -4px;
 }

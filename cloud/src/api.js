@@ -178,7 +178,9 @@ export function createApp({ fetchImpl = (...a) => fetch(...a) } = {}) {
       if (err.status >= 500) await keep(err.status, err.message, err.detail);
       return c.json({ error: err.message, ...err.extra }, err.status);
     }
-    await keep(500, "伺服器發生錯誤", String(err?.stack || err?.message || err));
+    // An unexpected error's own message can quote what someone typed: keep its kind and where it was thrown.
+    const where = String(err?.stack || "").split("\n").filter((l) => /^\s*at /.test(l)).slice(0, 3).map((l) => l.trim()).join(" ");
+    await keep(500, "伺服器發生錯誤", `${err?.name || "Error"} ${where}`.trim());
     return c.json({ error: "伺服器發生錯誤：" + (err.message || err) }, 500);
   });
 
@@ -500,7 +502,7 @@ export function createApp({ fetchImpl = (...a) => fetch(...a) } = {}) {
       await wizardKey(c);
       await useBuildAi(c.env, user.email, points, Date.now(), false);
       await next();
-      if (c.res.status === 200) await useBuildAi(c.env, user.email, points).catch(() => {});
+      if (c.res.status === 200) await useBuildAi(c.env, user.email, points, Date.now(), "settle").catch(() => {});
       return;
     }
     const slot = await slotOf(c);

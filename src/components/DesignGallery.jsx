@@ -63,7 +63,9 @@ function Stage({ html, device, title }) {
 
 const slugOk = (s) => /^[a-z0-9][a-z0-9-]{1,40}$/.test(s);
 
-export default function DesignGallery({ p, open, onClose, onStart, canWizard, canQuick }) {
+// needPassword: a teacher who came by invitation link and has not set a password yet;
+// they set one first (onSetPassword), as on the welcome screen, or the link is their only way in.
+export default function DesignGallery({ p, open, onClose, onStart, canWizard, canQuick, needPassword = false, onSetPassword }) {
   const [bundle, setBundle] = useState(null);
   const [failed, setFailed] = useState(false);
   const [page, setPage] = useState("index.html");
@@ -74,7 +76,7 @@ export default function DesignGallery({ p, open, onClose, onStart, canWizard, ca
   const [form, setForm] = useState({ slug: "", name: "" });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
-  const closeBtn = useRef();
+  const dialog = useRef();
 
   useEffect(() => {
     if (!open || bundle) return;
@@ -83,16 +85,30 @@ export default function DesignGallery({ p, open, onClose, onStart, canWizard, ca
       .then(setBundle)
       .catch(() => setFailed(true));
   }, [open, bundle]);
+  // A native modal dialog: the browser keeps focus inside, makes the page behind
+  // inert and handles Esc. Esc goes back to the list first, then closes.
   useEffect(() => {
-    if (!open) return;
-    closeBtn.current?.focus();
-    const key = (e) => {
-      if (e.key !== "Escape") return;
+    const el = dialog.current;
+    if (!open || !el) return;
+    if (!el.open) el.showModal();
+    return () => el.open && el.close();
+  }, [open]);
+  useEffect(() => {
+    const el = dialog.current;
+    if (!open || !el) return;
+    const cancel = (e) => {
+      e.preventDefault();
       if (picked) setPicked(null);
       else onClose();
     };
-    window.addEventListener("keydown", key);
-    return () => window.removeEventListener("keydown", key);
+    // If the browser closes it anyway (a second Esc without a click between), follow.
+    const closed = () => onClose();
+    el.addEventListener("cancel", cancel);
+    el.addEventListener("close", closed);
+    return () => {
+      el.removeEventListener("cancel", cancel);
+      el.removeEventListener("close", closed);
+    };
   }, [open, picked, onClose]);
 
   const skins = bundle?.skins || [];
@@ -134,7 +150,7 @@ export default function DesignGallery({ p, open, onClose, onStart, canWizard, ca
   );
 
   return (
-    <div className="gallery" role="dialog" aria-modal="true" aria-labelledby="gallery-title">
+    <dialog className="gallery" ref={dialog} aria-labelledby="gallery-title">
       <header className="gallery-head">
         {pack ? (
           <button type="button" className="gallery-back" onClick={() => setPicked(null)}>
@@ -151,7 +167,7 @@ export default function DesignGallery({ p, open, onClose, onStart, canWizard, ca
             {pack.name} <span lang="en">{pack.en}</span>
           </h2>
         )}
-        <button type="button" className="gallery-close" ref={closeBtn} onClick={onClose} aria-label="關閉展示廊">
+        <button type="button" className="gallery-close" autoFocus onClick={onClose} aria-label="關閉展示廊">
           <X size={20} />
         </button>
       </header>
@@ -234,12 +250,20 @@ export default function DesignGallery({ p, open, onClose, onStart, canWizard, ca
               </dd>
             </dl>
             <p className="gallery-small">預覽裡是範例文字和範例研究室。顏色、字體、每一頁的內容，建立後都還能改。</p>
-            {canWizard && (
+            {canWizard && needPassword && (
+              <>
+                <p className="gallery-small gallery-gate">開始之前請先設定密碼。之後換電腦或用手機，就用你的 Email 和這組密碼登入；邀請連結只能用一次。</p>
+                <button type="button" className="gallery-start" onClick={onSetPassword}>
+                  先設定密碼
+                </button>
+              </>
+            )}
+            {canWizard && !needPassword && (
               <button type="button" className="gallery-start" onClick={() => onStart(pack.id)}>
                 <Sparkle size={18} /> 用這個設計開始 <ArrowRight size={16} />
               </button>
             )}
-            {canWizard && <p className="gallery-small">AI 精靈會問幾個關於研究室的問題，用這套設計寫好中英文初稿。</p>}
+            {canWizard && !needPassword && <p className="gallery-small">AI 精靈會問幾個關於研究室的問題，用這套設計寫好中英文初稿。</p>}
             {canQuick && (
               <details className="gallery-quick">
                 <summary>不用精靈，直接建立（先放範例文字）</summary>
@@ -266,6 +290,6 @@ export default function DesignGallery({ p, open, onClose, onStart, canWizard, ca
           </aside>
         </div>
       )}
-    </div>
+    </dialog>
   );
 }
