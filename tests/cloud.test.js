@@ -2222,6 +2222,81 @@ test("最近的錯誤: a short list, newest first, with keys taken out", async (
   await recordError({ DB: { prepare: () => { throw new Error("down"); } } }, { status: 500, message: "x" });
 });
 
+/* ============ v4.43 AI 轉送 */
+test("AI 轉送: requests to the AI services leave through the relay object; everything else, and everything without it, goes direct", async () => {
+  const { AiRelay, viaRelay, relayWhere } = await import("../cloud/src/relay.js");
+  const plan = { name_en: "Elder Lab", pages: [{ page: "index", keep: true, purpose: "首頁" }], pack: "calm", pack_reason: "安靜", one_line: "一句話", style_words: "安靜", content: {} };
+  const ok = { id: "m", type: "message", role: "assistant", model: "claude-opus-5-5", content: [{ type: "text", text: JSON.stringify(plan) }], stop_reason: "end_turn", stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 } };
+  // What the object's own fetch reaches (the real network in production).
+  const outside = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (input, init) => {
+    const req = input instanceof Request ? input : new Request(input, init);
+    outside.push([new URL(req.url).hostname, req.headers.get("x-api-key")]);
+    if (req.url.includes("cdn-cgi/trace")) return new Response("fl=1\ncolo=SJC\nloc=US\n");
+    return new Response(JSON.stringify(ok), { headers: { "Content-Type": "application/json" } });
+  };
+  try {
+    const asked = [];
+    const namespace = (refuse = []) => ({
+      jurisdiction(j) {
+        if (refuse.includes(j)) throw new Error("jurisdiction not supported");
+        return { idFromName: (name) => ({ name, jurisdiction: j }), get: (id) => ({ fetch: (input, init) => (asked.push(id.jurisdiction + ":" + id.name), new AiRelay({ id }, {}).fetch(new Request(input, init))) }) };
+      },
+    });
+    const direct = [];
+    const directFetch = async (url) => (direct.push(String(url)), new Response("{}", { headers: { "Content-Type": "application/json" } }));
+
+    // The wizard's plan, end to end, with the relay bound.
+    const env = fakeEnv({ ANTHROPIC_API_KEY: "sk-ant-test", AI_RELAY: namespace() });
+    const app = createApp({ fetchImpl: directFetch });
+    const res = await app.request("http://localhost/api/admin/wizard/plan", jsonReq("POST", { name: "高齡照護研究室", about: "我們研究高齡者的認知訓練與照顧者支持。" }), env);
+    assert.equal(res.status, 200, await res.clone().text());
+    assert.deepEqual(asked, ["us:ai"], "one object, in the United States");
+    assert.deepEqual(outside, [["api.anthropic.com", "sk-ant-test"]], "it is the object that calls the AI service, with the key");
+    assert.deepEqual(direct, [], "nothing went out from the Worker itself");
+
+    // Only AI hosts are relayed.
+    const f = viaRelay(env, directFetch);
+    await f("https://api.github.com/repos/x/y");
+    await f("https://api.openai.com/v1/models", { headers: { Authorization: "Bearer k" } });
+    assert.deepEqual(direct, ["https://api.github.com/repos/x/y"]);
+    assert.equal(outside.at(-1)[0], "api.openai.com");
+    // The object refuses to be a general proxy.
+    assert.equal((await new AiRelay({ id: {} }, {}).fetch(new Request("https://example.com/"))).status, 400);
+
+    // /api/where: no login, and it says where the relay is.
+    const where = await app.request("http://localhost/api/where", {}, { ...env, DEV_AUTH: "off" });
+    assert.equal(where.status, 200);
+    assert.deepEqual((await where.json()).relay, { colo: "SJC", loc: "US", jurisdiction: "us" });
+
+    // No binding (tests, dev server, the public sites Worker): the same function, untouched.
+    assert.equal(viaRelay(fakeEnv(), directFetch), directFetch);
+    assert.equal(await relayWhere(fakeEnv()), null);
+    // "us" not available: the next jurisdiction; none (the local runtime): direct.
+    asked.length = 0;
+    await viaRelay({ AI_RELAY: namespace(["us"]) }, directFetch)("https://api.anthropic.com/v1/models");
+    assert.deepEqual(asked, ["eu:ai"]);
+    direct.length = 0;
+    await viaRelay({ AI_RELAY: namespace(["us", "eu"]) }, directFetch)("https://api.anthropic.com/v1/models");
+    assert.deepEqual(direct, ["https://api.anthropic.com/v1/models"]);
+    // A runtime that only objects when the object is first called behaves the same.
+    const late = { jurisdiction: () => ({ idFromName: () => ({}), get: () => ({ fetch: async () => { throw new Error("Jurisdiction restrictions are not implemented in workerd."); } }) }) };
+    direct.length = 0;
+    await viaRelay({ AI_RELAY: late }, directFetch)("https://api.anthropic.com/v1/models");
+    assert.deepEqual(direct, ["https://api.anthropic.com/v1/models"]);
+    assert.equal(await relayWhere({ AI_RELAY: late }), null);
+    // The relay itself breaks: the request still goes out, directly.
+    const broken = { jurisdiction: () => ({ idFromName: () => ({}), get: () => ({ fetch: async () => { throw new Error("object unavailable"); } }) }) };
+    direct.length = 0;
+    await viaRelay({ AI_RELAY: broken }, directFetch)("https://api.anthropic.com/v1/messages", { method: "POST", body: "{}" });
+    assert.deepEqual(direct, ["https://api.anthropic.com/v1/messages"]);
+
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
+
 /* ============ v4.39 編輯這一頁 */
 test("編輯這一頁: only a browser that came from the editor gets the button; other visitors get the page untouched", async () => {
   const env = fakeEnv({ STUDIO_URL: "https://studio.example/" });

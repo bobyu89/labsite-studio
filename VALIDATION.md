@@ -1,3 +1,26 @@
+# v4.43 AI 轉送：AI 請求一律從美國發出
+
+日期：2026-12-01。v4.42 部署後發現 `[placement]`（把 API 固定在東京執行）沒有生效：前兩次部署後回應都帶 `cf-placement: remote-NRT`，這一次部署後 24 分鐘內完全沒有這個標頭，請求在離呼叫端最近的機房執行。設定檔沒有變，部署記錄沒有警告，Cloudflare 狀態頁沒有相關事故。文件上這個設定是「提示」，不是保證。
+
+同一天的事實：受邀老師在 11/30 晚上連續失敗 7 次；12/1 10:37（placement 還有效時）成功一次，之後的錯誤紀錄是空的。
+
+做法
+- `cloud/src/relay.js`：一個 Durable Object `AiRelay`，建立在 `us` 管轄區（jurisdiction）。管轄區是保證：這個物件只會在美國境內執行。它只做一件事：把送往 `api.anthropic.com`、`api.openai.com`、`generativelanguage.googleapis.com` 的請求原樣轉出去（其他網址回 400），不存任何資料。
+- `viaRelay(env, fetchImpl)`：AI 主機走轉送，其他網址照舊；沒有綁定（測試、本機開發、公開網站的 Worker）時回傳原本的函式。`us` 不能用時試 `eu`；轉送物件本身出錯時改直接送出，不會比現在差。
+- `ai.js` 的 10 個呼叫點、`aiExtras.js`、GPT／Gemini 的呼叫與模型清單都改走 `viaRelay`。排程裡的 AI（新論文草稿）也經過同一條路。
+- `GET /api/where`（不用登入、每分鐘最多查一次）：回 `{ edge, relay: { colo, loc, jurisdiction } }`，上線後用來確認轉送真的在美國。
+- `cloud/wrangler.api.toml`：`AI_RELAY` 綁定與 `new_sqlite_classes` migration；`[placement]` 留著（對資料庫讀寫有好處），註解改成說明它不保證生效。
+
+驗證
+- `npm test` 309 pass、0 fail，新增 1 項：精靈的規劃請求經過 `us` 的轉送物件，由物件帶著金鑰呼叫 AI 服務，Worker 本身沒有對外送出；GitHub 等其他網址不經轉送；物件拒絕非 AI 網址；沒有綁定時不變；`us` 不可用時用 `eu`，都不可用（或執行環境到呼叫時才拒絕）時直接送出；轉送物件拋錯時直接送出；`/api/where` 不用登入。
+- `wrangler deploy --dry-run` 接受設定，綁定列表出現 `env.AI_RELAY (AiRelay)`。
+- `wrangler dev --local`（真正的 workerd）：Worker 啟動、`/api/where` 回 200、`/api/me` 照常 401。本機的 workerd 沒有實作管轄區（「Jurisdiction restrictions are not implemented in workerd」），所以本機走的是「直接送出」那條路；另外確認過不指定管轄區時，物件能對外連線並回報位置。
+
+沒有驗證
+- 正式環境裡 `us` 管轄區的物件實際執行位置，以及 AI 請求經過它之後成功（上線後看 `/api/where`，並等老師實際使用）。
+- 11/30 的失敗是否就是「發出請求的地點被 AI 服務拒絕」。這仍是推論；現在「最近的錯誤」會記下 AI 服務的原話，再發生就能確定。
+- 公開網站的 Worker（訪客問答）沒有接轉送，目前沒有網站開啟訪客問答。
+
 # v4.42 回頭檢查 v4.38–v4.41 的程式：修 8 個問題；標註清單可以拖拉排序
 
 日期：2026-12-01。管理者要求回頭檢查這幾版的程式，並在適合的地方加上拖拉。
