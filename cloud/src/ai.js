@@ -4,6 +4,7 @@
 // themes (src/site/themes.js), so nothing unreadable reaches a site.
 import Anthropic from "@anthropic-ai/sdk";
 import { RepoError, getSettings, setSetting } from "./repo.js";
+import { viaRelay } from "./relay.js";
 import { FONT_PAIRS, themeFromColors, contrastIssues } from "../../src/site/themes.js";
 import { NEWS_CATEGORIES } from "../../src/site/news.js";
 import { SITE_FIELDS } from "../../src/site/siteData.js";
@@ -130,7 +131,7 @@ export async function testAiKey(env, candidate, fetchImpl) {
   const key = candidate ? cleanKey(candidate) : (await aiConfig(env)).key;
   if (!key) throw new RepoError(400, "還沒有設定金鑰。");
   try {
-    await client(key, fetchImpl).models.retrieve(AI_MODEL);
+    await client(key, viaRelay(env, fetchImpl)).models.retrieve(AI_MODEL);
     return { ok: true, last4: key.slice(-4) };
   } catch (e) {
     if (e instanceof Anthropic.AuthenticationError) return { ok: false, error: "金鑰無效：Anthropic 不認得這把金鑰，請確認有整串貼上，或重新建立一把。" };
@@ -208,7 +209,7 @@ export async function aiThemes(env, description, fetchImpl, key = env.ANTHROPIC_
   if (text.length < 2 || text.length > 300) throw new RepoError(400, "請用 2–300 字描述想要的感覺。");
   let response;
   try {
-    response = await client(key, fetchImpl).beta.messages.create({
+    response = await client(key, viaRelay(env, fetchImpl)).beta.messages.create({
       model: AI_MODEL,
       max_tokens: 16000,
       betas: ["server-side-fallback-2026-07-01"],
@@ -491,7 +492,7 @@ export async function aiAssist(env, { message, history = [], context, command, m
     try {
       if (onText) {
         // Streamed: text arrives in pieces; the stop reason comes at the end.
-        const stream = await client(key, fetchImpl, 90_000).beta.messages.create({ ...req, stream: true });
+        const stream = await client(key, viaRelay(env, fetchImpl), 90_000).beta.messages.create({ ...req, stream: true });
         answer = "";
         for await (const ev of stream) {
           if (ev.type === "content_block_delta" && ev.delta?.type === "text_delta") {
@@ -500,7 +501,7 @@ export async function aiAssist(env, { message, history = [], context, command, m
           } else if (ev.type === "message_delta" && ev.delta?.stop_reason) stop = ev.delta.stop_reason;
         }
       } else {
-        const response = await client(key, fetchImpl, 90_000).beta.messages.create(req);
+        const response = await client(key, viaRelay(env, fetchImpl), 90_000).beta.messages.create(req);
         stop = response.stop_reason;
         answer = response.content.find((b) => b.type === "text")?.text || "";
       }
@@ -510,7 +511,7 @@ export async function aiAssist(env, { message, history = [], context, command, m
     if (stop === "refusal") throw new RepoError(422, "助手無法處理這個要求，請換個說法。");
     if (stop === "max_tokens") throw new RepoError(502, "要改的內容太多，助手沒寫完。請一次改一個區塊。");
   } else {
-    answer = await providerJson(spec.provider, { key: keys?.[spec.provider], model: spec.id, system, messages, schema: ASSIST_SCHEMA }, fetchImpl);
+    answer = await providerJson(spec.provider, { key: keys?.[spec.provider], model: spec.id, system, messages, schema: ASSIST_SCHEMA }, viaRelay(env, fetchImpl));
     if (onText) await onText(answer);
   }
   let data;
@@ -557,7 +558,7 @@ export async function aiDescribePhoto(env, { image, mediaType, note = "" }, fetc
   if (data.length > 2_000_000) throw new RepoError(413, "照片太大，請先縮小。");
   let response;
   try {
-    response = await client(key, fetchImpl).beta.messages.create({
+    response = await client(key, viaRelay(env, fetchImpl)).beta.messages.create({
       model: AI_MODEL,
       max_tokens: 2000,
       betas: ["server-side-fallback-2026-07-01"],
@@ -622,7 +623,7 @@ export async function aiQuickNews(env, { text: sentence = "", date = "", image, 
   content.push({ type: "text", text: `日期：${clip(date, 20) || "（未提供）"}\n老師寫的：${say}` });
   let response;
   try {
-    response = await client(key, fetchImpl).beta.messages.create({
+    response = await client(key, viaRelay(env, fetchImpl)).beta.messages.create({
       model: AI_MODEL,
       max_tokens: 2000,
       betas: ["server-side-fallback-2026-07-01"],
@@ -744,7 +745,7 @@ export async function aiSitePlan(env, answers, fetchImpl, key) {
   ].filter(Boolean);
   let response;
   try {
-    response = await client(key, fetchImpl).beta.messages.create({
+    response = await client(key, viaRelay(env, fetchImpl)).beta.messages.create({
       model: AI_MODEL,
       max_tokens: 16000,
       betas: ["server-side-fallback-2026-07-01"],
@@ -828,7 +829,7 @@ export async function aiHealth(env, { findings = [], english = "", lab = "", pro
   const ids = new Set(list.map((f) => f.id));
   let response;
   try {
-    response = await client(key, fetchImpl).beta.messages.create({
+    response = await client(key, viaRelay(env, fetchImpl)).beta.messages.create({
       model: AI_MODEL,
       max_tokens: 4000,
       betas: ["server-side-fallback-2026-07-01"],
@@ -957,7 +958,7 @@ export async function aiProfileImport(env, source, fetchImpl, key, lab = "") {
   }
   let response;
   try {
-    response = await client(key, fetchImpl, 120_000).beta.messages.create({
+    response = await client(key, viaRelay(env, fetchImpl), 120_000).beta.messages.create({
       model: AI_MODEL,
       max_tokens: 32000,
       betas: ["server-side-fallback-2026-07-01"],
@@ -1077,7 +1078,7 @@ export async function aiFindTeacher(env, { name, school }, fetchImpl, key) {
   let content = [];
   try {
     for (let turn = 0; turn < 3; turn++) {
-      response = await client(key, fetchImpl, 180_000).beta.messages.create({
+      response = await client(key, viaRelay(env, fetchImpl), 180_000).beta.messages.create({
         model: AI_MODEL,
         max_tokens: 16000,
         betas: ["server-side-fallback-2026-07-01"],

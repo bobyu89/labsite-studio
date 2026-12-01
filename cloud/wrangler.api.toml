@@ -7,14 +7,26 @@ compatibility_date = "2025-09-01"
 workers_dev = true
 preview_urls = false
 
-# Where /api/* runs. Without this a Worker runs in whichever Cloudflare data
-# centre the visitor's network reaches, and for some networks in Taiwan that is
-# Hong Kong, a place the AI service (Anthropic) refuses requests from (403):
-# the AI features then fail for those teachers only. Tokyo is served by the AI
-# service and is where the D1 database lives, so every database read is short.
+# Where /api/* runs: near Tokyo, where the D1 database lives, so every database
+# read is short. This is a hint, not a guarantee: after one deploy it was seen
+# not to apply at all (no cf-placement header). Requests to the AI services do
+# not rely on it: they leave through AI_RELAY below.
 # The editor's own files ([assets]) are still served from the nearest centre.
 [placement]
 region = "aws:ap-northeast-1"
+
+# AI 轉送 (src/relay.js): one Durable Object that only ever runs in the United
+# States (a jurisdiction, which is a guarantee) and forwards requests to the AI
+# services. Without it a request leaves from whichever data centre the
+# teacher's network reached, and the AI services refuse some places (403).
+# It stores nothing.
+[[durable_objects.bindings]]
+name = "AI_RELAY"
+class_name = "AiRelay"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["AiRelay"]
 
 # Keep the Worker's logs (dashboard › Workers › Observability) so an error a
 # teacher reports can be looked up afterwards.

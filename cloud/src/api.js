@@ -41,6 +41,7 @@ import { adminOverview } from "./overview.js";
 import { crawlSite } from "./webText.js";
 import { grantBuild, buildState, useBuildAi, finishBuild, cancelBuild, buildInvites } from "./build.js";
 import { recordError, recentErrors, clearErrors } from "./errlog.js";
+import { AiRelay, viaRelay, relayWhere } from "./relay.js";
 import { aiProfileImport, aiFindTeacher, aiThemes, aiAssist, aiDescribePhoto, aiQuickNews, aiSitePlan, aiHealth, aiUsage, aiConfig, aiEnabledFor, aiAdminView, saveAiSettings, removeAiKey, testAiKey, usableModels, aiMonthUsage, aiMonthBySite, pointsLeft } from "./ai.js";
 import { saveProviderKey, listProviderModels, providerKeys } from "./providers.js";
 import { aiSocialPost, aiReportSummary } from "./aiExtras.js";
@@ -182,6 +183,15 @@ export function createApp({ fetchImpl = (...a) => fetch(...a) } = {}) {
     const where = String(err?.stack || "").split("\n").filter((l) => /^\s*at /.test(l)).slice(0, 3).map((l) => l.trim()).join(" ");
     await keep(500, "伺服器發生錯誤", `${err?.name || "Error"} ${where}`.trim());
     return c.json({ error: "伺服器發生錯誤：" + (err.message || err) }, 500);
+  });
+
+  // Where things run, for the check after a deploy: the data centre this
+  // request reached, and where requests to the AI services leave from (relay.js).
+  // No login: it says nothing about any site or person. Answered at most once a minute.
+  let whereCache = { at: 0, relay: null };
+  app.get("/api/where", async (c) => {
+    if (Date.now() - whereCache.at > 60_000) whereCache = { at: Date.now(), relay: await relayWhere(c.env) };
+    return c.json({ edge: c.req.raw.cf?.colo || null, relay: whereCache.relay });
   });
 
   /* ---------------------------------------------------------- auth */
@@ -461,7 +471,7 @@ export function createApp({ fetchImpl = (...a) => fetch(...a) } = {}) {
     const body = await c.req.json().catch(() => ({}));
     const key = String(body.key || "").trim();
     await saveProviderKey(c.env, p, key, c.get("user").email, Date.now(), true);
-    const models = await listProviderModels(p, key, fetchImpl);
+    const models = await listProviderModels(p, key, viaRelay(c.env, fetchImpl));
     await saveProviderKey(c.env, p, key, c.get("user").email);
     return c.json({ view: await aiAdminView(c.env), models });
   });
@@ -475,7 +485,7 @@ export function createApp({ fetchImpl = (...a) => fetch(...a) } = {}) {
   app.get("/api/admin/ai/providers/:p/models", requireAdmin, async (c) => {
     const p = c.req.param("p");
     if (!PROVIDER_ENV[p]) throw new RepoError(404, "不認得這個 AI 公司。");
-    return c.json({ models: await listProviderModels(p, (await providerKeys(c.env))[p], fetchImpl) });
+    return c.json({ models: await listProviderModels(p, (await providerKeys(c.env))[p], viaRelay(c.env, fetchImpl)) });
   });
 
   app.post("/api/admin/ai/test", requireAdmin, async (c) => {
@@ -1207,6 +1217,9 @@ export function createApp({ fetchImpl = (...a) => fetch(...a) } = {}) {
 
 // Workers entry: the API and editor, plus the hourly backup (wrangler.api.toml [triggers]).
 const app = createApp();
+// The Durable Object class the AI_RELAY binding names (wrangler.api.toml).
+export { AiRelay };
+
 export default {
   fetch: (request, env, ctx) => app.fetch(request, env, ctx),
   // Every 10 minutes: 排程發布 (schedule.js). Hourly (minute 17) also: move

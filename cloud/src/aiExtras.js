@@ -1,6 +1,7 @@
 // 進階功能 that write with AI: 社群貼文, 年度成果報告的摘要, 新論文的消息草稿
 // and 訪客問答. Each asks for one JSON object and cleans what comes back; none
 // of them changes a site — the editor (or the visitor's page) shows the text.
+import { viaRelay } from "./relay.js";
 import { RepoError } from "./repo.js";
 import { client, clip, withDesign, aiError, AI_MODEL } from "./ai.js";
 
@@ -12,11 +13,11 @@ const pair = (description) => ({
 });
 
 // One request → the parsed JSON object. Claude Haiku has no server-side fallback.
-async function askJson({ key, fetchImpl, model = AI_MODEL, system, content, schema, maxTokens = 4000, refused = "AI 無法處理這個要求，請換個說法。" }) {
+async function askJson({ env, key, fetchImpl, model = AI_MODEL, system, content, schema, maxTokens = 4000, refused = "AI 無法處理這個要求，請換個說法。" }) {
   if (!key) throw new RepoError(503, "AI 功能尚未設定（管理者需要在「平台設定」放入 API 金鑰）。");
   let response;
   try {
-    response = await client(key, fetchImpl).beta.messages.create({
+    response = await client(key, viaRelay(env, fetchImpl)).beta.messages.create({
       model,
       max_tokens: maxTokens,
       ...(model === "claude-haiku-5-5" ? {} : { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" }),
@@ -57,6 +58,7 @@ export async function aiSocialPost(env, { text = "", date = "", link = "", name 
   if (news.length < 6) throw new RepoError(400, "請先選一則消息，或寫下要發布的內容。");
   const url = /^https?:\/\/[^\s]+$/.test(String(link).trim()) ? clip(link, 300) : "";
   const out = await askJson({
+    env,
     key,
     fetchImpl,
     schema: SOCIAL_SCHEMA,
@@ -89,6 +91,7 @@ export async function aiReportSummary(env, { year, name = "", publications = [],
   if (!pubs.length && !items.length) throw new RepoError(400, `網站上沒有 ${y} 年的論文或消息，沒有內容可以寫摘要。`);
   const list = (title, rows) => `${title}（${rows.length}）：\n${rows.length ? rows.map((r, i) => `${i + 1}. ${r}`).join("\n") : "（沒有）"}`;
   const out = await askJson({
+    env,
     key,
     fetchImpl,
     schema: REPORT_SCHEMA,
@@ -119,6 +122,7 @@ export async function aiPaperNews(env, works, fetchImpl, key, lab = "") {
   const list = (Array.isArray(works) ? works : []).slice(0, 5);
   if (!list.length) return [];
   const out = await askJson({
+    env,
     key,
     fetchImpl,
     schema: PAPERS_SCHEMA,
@@ -147,6 +151,7 @@ export async function aiVisitorAnswer(env, { question = "", lang = "zh", siteTex
   const q = clip(question, 300);
   if (q.length < 2) throw new RepoError(400, lang === "en" ? "Please type a question." : "請輸入問題。");
   const out = await askJson({
+    env,
     key,
     fetchImpl,
     model: "claude-haiku-5-5",
