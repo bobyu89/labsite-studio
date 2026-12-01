@@ -2172,6 +2172,18 @@ test("精靈的 AI: a refused or failed request costs the invited teacher nothin
   assert.equal((await call("POST", "/wizard/plan", answers, he)).status, 502);
   assert.equal(await used(), 0, "seven failed tries would otherwise have cost 28 of the 120 points");
 
+  // 最近的錯誤: the admin can see what the AI service said each time; the teacher could not.
+  const errors = async (who) => app.request("http://localhost/api/admin/errors", {}, who);
+  assert.equal((await errors(he)).status, 403, "only an admin reads it");
+  const log = (await (await errors(env)).json()).errors;
+  assert.deepEqual(log.map((e) => [e.status, e.path, e.user]), [[502, "/api/wizard/plan", "he@uni.edu.tw"], [500, "/api/wizard/plan", "he@uni.edu.tw"], [502, "/api/wizard/plan", "he@uni.edu.tw"]], "newest first");
+  assert.match(log[2].detail, /^Anthropic 403 forbidden: Request not allowed$/);
+  assert.match(log[1].detail, /^Anthropic 401 authentication_error: invalid x-api-key$/);
+  assert.match(log[0].detail, /^Anthropic 529 overloaded_error/);
+  assert.ok(log.every((e) => e.at > 0 && !JSON.stringify(e).includes("sk-ant-test") && !JSON.stringify(e).includes("認知訓練")), "no key and nothing the teacher typed");
+  assert.deepEqual((await (await app.request("http://localhost/api/admin/errors", { method: "DELETE", headers: { Origin: "http://localhost" } }, env)).json()).errors, []);
+  assert.deepEqual((await (await errors(env)).json()).errors, []);
+
   // It answers: now the 4 points are taken, once.
   reply = ok;
   res = await call("POST", "/wizard/plan", answers, he);
@@ -2182,6 +2194,19 @@ test("精靈的 AI: a refused or failed request costs the invited teacher nothin
   for (let i = 0; i < (BUILD_POINTS - 4) / 4; i++) await useBuildAi(env, "he@uni.edu.tw", 4);
   assert.equal((await call("POST", "/wizard/plan", answers, he)).status, 429);
   assert.equal(await used(), BUILD_POINTS);
+});
+
+test("最近的錯誤: a short list, newest first, with keys taken out", async () => {
+  const { recordError, recentErrors, ERRORS_KEPT } = await import("../cloud/src/errlog.js");
+  const env = fakeEnv();
+  assert.deepEqual(await recentErrors(env), []);
+  for (let i = 0; i < ERRORS_KEPT + 5; i++) await recordError(env, { status: 502, method: "POST", path: "/api/x", message: "第 " + i + " 次", detail: "key sk-ant-api03-abcdefghijklmnop was refused\n second line", colo: "NRT", country: "TW", user: "t@lab.tw" }, 1000 + i);
+  const list = await recentErrors(env);
+  assert.equal(list.length, ERRORS_KEPT);
+  assert.deepEqual([list[0].message, list[0].at, list.at(-1).message], ["第 " + (ERRORS_KEPT + 4) + " 次", 1000 + ERRORS_KEPT + 4, "第 5 次"]);
+  assert.equal(list[0].detail, "key sk-… was refused second line");
+  // A log that cannot be written does not throw.
+  await recordError({ DB: { prepare: () => { throw new Error("down"); } } }, { status: 500, message: "x" });
 });
 
 /* ============ v4.39 編輯這一頁 */

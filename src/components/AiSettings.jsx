@@ -8,6 +8,7 @@ import { Button } from "@radix-ui/themes";
 import { WarningCircle, CaretLeft } from "@phosphor-icons/react";
 import BackupSettings from "./BackupSettings";
 import ModelSettings from "./ModelSettings";
+import RecentErrors from "./RecentErrors";
 import { POINT_TABLE } from "../site/aiPoints.js";
 
 export default function AiSettings({ p, onBack, setConfirm }) {
@@ -207,6 +208,8 @@ export default function AiSettings({ p, onBack, setConfirm }) {
           </div>
           <h2 className="settings-heading">GitHub 備份</h2>
           <BackupSettings p={p} setConfirm={setConfirm} />
+          <h2 className="settings-heading">出問題時</h2>
+          <RecentErrors p={p} />
           <div className="settings-notes">
             <h2>金鑰怎麼保管</h2>
             <p>金鑰存在 LabSite 的資料庫（Cloudflare D1），只有伺服器在呼叫 AI 時會讀取。它不會傳到任何人的瀏覽器：老師看不到，你之後在這一頁也只看得到最後 4 碼。</p>
