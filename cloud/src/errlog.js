@@ -2,7 +2,10 @@
 // see why "AI 不能用" without asking the teacher for another photo. For an AI
 // failure it holds what the AI service answered (status, error type, its own
 // message), which the teacher is never shown. Newest first; a short list, not
-// an archive. Never holds a key, a password or what the teacher typed.
+// an archive. Never holds a key or a password. It does not record what the
+// teacher typed either, except where the AI service quotes a request back in
+// its own error message. Two errors in the same instant can leave one entry
+// (read, add, write back): fine for a list that answers "what went wrong".
 import { getSettings, setSetting } from "./repo.js";
 
 const KEY = "errors";

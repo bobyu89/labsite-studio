@@ -2189,11 +2189,24 @@ test("精靈的 AI: a refused or failed request costs the invited teacher nothin
   res = await call("POST", "/wizard/plan", answers, he);
   assert.equal(res.status, 200);
   assert.equal(await used(), 4);
-  // Spent invitations are still refused before the AI is called.
+  // Two requests at once both pass the check; both are paid for, and the count stops at the limit.
   const { useBuildAi, BUILD_POINTS } = await import("../cloud/src/build.js");
-  for (let i = 0; i < (BUILD_POINTS - 4) / 4; i++) await useBuildAi(env, "he@uni.edu.tw", 4);
+  for (let i = 0; i < (BUILD_POINTS - 8) / 4; i++) await useBuildAi(env, "he@uni.edu.tw", 4);
+  assert.equal(await used(), BUILD_POINTS - 4);
+  const pair = await Promise.all([call("POST", "/wizard/plan", answers, he), call("POST", "/wizard/plan", answers, he)]);
+  assert.deepEqual(pair.map((r) => r.status), [200, 200]);
+  assert.equal(await used(), BUILD_POINTS, "settled, not free");
+  // Spent invitations are still refused before the AI is called.
   assert.equal((await call("POST", "/wizard/plan", answers, he)).status, 429);
   assert.equal(await used(), BUILD_POINTS);
+
+  // An unexpected error is logged by kind and place, not by its message (which can quote what someone typed).
+  const boom = createApp({ fetchImpl: async () => { throw new TypeError("老師輸入的電話 0912-345-678"); } });
+  const broke = await boom.request("http://localhost/api/wizard/plan", jsonReq("POST", answers), { ...env, DEV_USER_EMAIL: "admin@lab.tw" });
+  assert.ok(broke.status >= 500);
+  const last = (await (await app.request("http://localhost/api/admin/errors", {}, env)).json()).errors[0];
+  assert.ok(!JSON.stringify(last).includes("0912"), "the message is not kept");
+  assert.equal(last.path, "/api/wizard/plan");
 });
 
 test("最近的錯誤: a short list, newest first, with keys taken out", async () => {
@@ -2246,6 +2259,13 @@ test("編輯這一頁: only a browser that came from the editor gets the button;
   const before = await views();
   await get("/sung/", "ls_edit=1");
   assert.equal(await views(), before);
+
+  // On a site with its own domain the way back cannot be turned into a link to another site.
+  const own = { ...env, SITE_DOMAIN: "labs.tw" };
+  const away = await serve(new Request("https://sung.labs.tw//evil.example/login?ls-edit=on"), own);
+  assert.equal(away.status, 302);
+  assert.equal(away.headers.get("Location"), "/evil.example/login", "one leading slash: a path on this host");
+  assert.match(away.headers.get("Set-Cookie"), /^ls_edit=1; Path=\/;/);
 
   // × turns it off; without the editor's address there is no button at all.
   const off = await get("/sung/en/?ls-edit=off", "ls_edit=1");

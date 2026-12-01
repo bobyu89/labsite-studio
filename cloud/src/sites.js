@@ -179,7 +179,8 @@ export async function serve(request, env, ctx, fetchImpl = fetch) {
   if (flag === "on" || flag === "off") {
     url.searchParams.delete("ls-edit");
     const cookie = `ls_edit=${flag === "on" ? 1 : ""}; Path=${r.prefix}; Max-Age=${flag === "on" ? 180 * 24 * 3600 : 0}; SameSite=Lax${url.protocol === "https:" ? "; Secure" : ""}`;
-    return new Response(null, { status: 302, headers: { Location: url.pathname + url.search, "Set-Cookie": cookie, "Cache-Control": "no-store" } });
+    // Back to the same page on this host: a path that starts with "//" would name another site.
+    return new Response(null, { status: 302, headers: { Location: url.pathname.replace(/^\/{2,}/, "/") + url.search, "Set-Cookie": cookie, "Cache-Control": "no-store" } });
   }
 
   const draft = r.path.match(DRAFT);

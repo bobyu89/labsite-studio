@@ -484,6 +484,11 @@ function CloudHome({ p, onSetPassword, setConfirm }) {
             onClose={() => setGallery(false)}
             canWizard
             canQuick={me.admin}
+            needPassword={!!me.build && me.via === "session" && !me.hasPassword}
+            onSetPassword={() => {
+              setGallery(false);
+              onSetPassword();
+            }}
             onStart={(id) => {
               setStartPack(id);
               setGallery(false);

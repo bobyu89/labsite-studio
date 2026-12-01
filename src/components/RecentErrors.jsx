@@ -43,7 +43,7 @@ export default function RecentErrors({ p }) {
     <div className="settings-card recent-errors">
       <section>
         <h2>最近的錯誤</h2>
-        <p className="muted">老師說「AI 不能用」或畫面出現錯誤時，到這裡看當時發生什麼事。只保留最近 40 筆，不含金鑰、密碼和老師輸入的內容。</p>
+        <p className="muted">老師說「AI 不能用」或畫面出現錯誤時，到這裡看當時發生什麼事。只保留最近 40 筆，不記金鑰和密碼，也不記老師填寫的內容（AI 服務自己的錯誤原文除外）。</p>
         {failed && <p className="error-text">讀不到紀錄，請重新整理頁面。</p>}
         {list === null && !failed && <p className="muted">讀取中</p>}
         {list?.length === 0 && <p className="muted">最近沒有錯誤。</p>}
