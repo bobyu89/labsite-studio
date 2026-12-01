@@ -2143,6 +2143,47 @@ test("AI 助手的模型: Claude models by name, GPT and Gemini once their keys 
   assert.equal((await admin("PUT", "", { models: { allowed: [] } })).status, 400);
 });
 
+/* ============ v4.40 AI 服務拒絕連線時 */
+test("精靈的 AI: a refused or failed request costs the invited teacher nothing, and says which kind of failure it was", async () => {
+  const env = fakeEnv({ ANTHROPIC_API_KEY: "sk-ant-test" });
+  const plan = { name_en: "Elder Lab", pages: [{ page: "index", keep: true, purpose: "首頁" }], pack: "calm", pack_reason: "安靜", one_line: "一句話", style_words: "安靜", content: {} };
+  const ok = { json: { id: "m", type: "message", role: "assistant", model: "claude-opus-5-5", content: [{ type: "text", text: JSON.stringify(plan) }], stop_reason: "end_turn", stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 } } };
+  let reply = ok;
+  const app = createApp({ fetchImpl: scriptedFetch([["api.anthropic.com/v1/messages", () => reply]]) });
+  const call = (method, path, body, who = env) => app.request("http://localhost/api" + path, body === undefined ? { method } : jsonReq(method, body), who);
+  const he = { ...env, DEV_USER_EMAIL: "he@uni.edu.tw" };
+  const answers = { name: "高齡照護研究室", about: "我們研究高齡者的認知訓練與照顧者支持。" };
+  assert.equal((await call("POST", "/admin/build-invites", { email: "he@uni.edu.tw" })).status, 201);
+  const used = async () => (await (await call("GET", "/admin/build-invites")).json()).invites.find((x) => x.email === "he@uni.edu.tw").aiUsed;
+
+  // The AI service refuses the connection (for example by where it came from): 403.
+  reply = { status: 403, json: { type: "error", error: { type: "forbidden", message: "Request not allowed" } } };
+  let res = await call("POST", "/wizard/plan", answers, he);
+  assert.equal(res.status, 502);
+  assert.match((await res.json()).error, /AI 服務拒絕了這次連線.*403/);
+  assert.equal(await used(), 0, "nothing taken for a refused request");
+  // A key the service does not know: 401, a different message for the admin.
+  reply = { status: 401, json: { type: "error", error: { type: "authentication_error", message: "invalid x-api-key" } } };
+  res = await call("POST", "/wizard/plan", answers, he);
+  assert.equal(res.status, 500);
+  assert.match((await res.json()).error, /AI 金鑰無效/);
+  // The service is down.
+  reply = { status: 529, json: { type: "error", error: { type: "overloaded_error", message: "Overloaded" } } };
+  assert.equal((await call("POST", "/wizard/plan", answers, he)).status, 502);
+  assert.equal(await used(), 0, "seven failed tries would otherwise have cost 28 of the 120 points");
+
+  // It answers: now the 4 points are taken, once.
+  reply = ok;
+  res = await call("POST", "/wizard/plan", answers, he);
+  assert.equal(res.status, 200);
+  assert.equal(await used(), 4);
+  // Spent invitations are still refused before the AI is called.
+  const { useBuildAi, BUILD_POINTS } = await import("../cloud/src/build.js");
+  for (let i = 0; i < (BUILD_POINTS - 4) / 4; i++) await useBuildAi(env, "he@uni.edu.tw", 4);
+  assert.equal((await call("POST", "/wizard/plan", answers, he)).status, 429);
+  assert.equal(await used(), BUILD_POINTS);
+});
+
 /* ============ v4.39 編輯這一頁 */
 test("編輯這一頁: only a browser that came from the editor gets the button; other visitors get the page untouched", async () => {
   const env = fakeEnv({ STUDIO_URL: "https://studio.example/" });
@@ -2336,8 +2377,10 @@ test("邀請老師建立網站: a link and one wizard site for an invited teache
   assert.equal((await call("POST", "/wizard/plan", answers, he)).status, 503);
   await call("PUT", "/admin/ai", { key: TEST_KEY });
   assert.equal((await call("POST", "/wizard/plan", answers, he)).status, 200);
-  assert.equal((await call("POST", "/wizard/themes", { description: "溫和、安靜" }, he)).status, 502, "the canned plan is not a theme: AI error, still counted");
-  assert.equal((await (await call("GET", "/me", undefined, he)).json()).build.aiLeft, 114, "a plan is 4 points, colours 2");
+  assert.equal((await call("POST", "/wizard/themes", { description: "溫和、安靜" }, he)).status, 502, "the canned plan is not a theme: an AI error, which costs nothing");
+  assert.equal((await (await call("GET", "/me", undefined, he)).json()).build.aiLeft, 116, "a plan is 4 points; the failed colours request took none");
+  // (A colours request that worked would have taken 2 points.)
+  await (await import("../cloud/src/build.js")).useBuildAi(env, "he@uni.edu.tw", 2);
   for (let i = 0; i < 28; i++) await call("POST", "/wizard/plan", answers, he);
   const spent = await call("POST", "/wizard/plan", answers, he);
   assert.equal(spent.status, 429, "2 points left is not enough for a plan");
@@ -2362,7 +2405,7 @@ test("邀請老師建立網站: a link and one wizard site for an invited teache
   // The admin sees what became of each invitation, and can take one back.
   await call("POST", "/admin/build-invites", { email: "lin@uni.edu.tw" });
   const list = (await (await call("GET", "/admin/build-invites")).json()).invites;
-  assert.deepEqual(list.map((x) => [x.email, x.state, x.aiUsed]).sort(), [["he@uni.edu.tw", "built", 120], ["lin@uni.edu.tw", "waiting", 0]]);
+  assert.deepEqual(list.map((x) => [x.email, x.state, x.aiUsed]).sort(), [["he@uni.edu.tw", "built", 118], ["lin@uni.edu.tw", "waiting", 0]]);
   assert.equal(list.find((x) => x.state === "built").siteId, site.id);
   assert.equal((await call("DELETE", "/admin/build-invites/" + encodeURIComponent("lin@uni.edu.tw"), undefined, he)).status, 403);
   const left = (await (await call("DELETE", "/admin/build-invites/" + encodeURIComponent("lin@uni.edu.tw"))).json()).invites;

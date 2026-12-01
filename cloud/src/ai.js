@@ -187,8 +187,14 @@ export function client(key, fetchImpl, timeout = 60_000) {
 // The SDK's typed errors, as messages a teacher can act on.
 export function aiError(e) {
   if (e instanceof Anthropic.RateLimitError) return new RepoError(503, "AI 服務忙碌中，請稍後再試。");
-  if (e instanceof Anthropic.AuthenticationError || e instanceof Anthropic.PermissionDeniedError)
-    return new RepoError(500, "AI 金鑰無效或沒有權限，請聯絡管理者。");
+  // 401: the key itself. 403: the key is known but this request is not allowed
+  // (no access to the model, or the request came from a place the service does
+  // not serve). Told apart so the admin knows where to look.
+  if (e instanceof Anthropic.AuthenticationError) return new RepoError(500, "AI 金鑰無效，請聯絡管理者到「平台設定」重新放入金鑰。");
+  if (e instanceof Anthropic.PermissionDeniedError) {
+    console.error("anthropic 403", e.error?.error?.type || "", e.message);
+    return new RepoError(502, "AI 服務拒絕了這次連線，不是你的操作有問題。請過幾分鐘再試一次；還是不行，請把這段話傳給管理者（AI 服務回應 403）。");
+  }
   if (e instanceof Anthropic.BadRequestError) return new RepoError(502, "AI 請求格式錯誤：" + e.message);
   if (e instanceof Anthropic.APIError) return new RepoError(502, `AI 服務回應錯誤（${e.status ?? "連線"}），請稍後再試。`);
   return e;
