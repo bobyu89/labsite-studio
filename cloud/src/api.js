@@ -40,6 +40,7 @@ import { enc as utf8enc, dec as utf8dec } from "./bytes.js";
 import { adminOverview } from "./overview.js";
 import { crawlSite } from "./webText.js";
 import { grantBuild, buildState, useBuildAi, finishBuild, cancelBuild, buildInvites } from "./build.js";
+import { recordError, recentErrors, clearErrors } from "./errlog.js";
 import { aiProfileImport, aiFindTeacher, aiThemes, aiAssist, aiDescribePhoto, aiQuickNews, aiSitePlan, aiHealth, aiUsage, aiConfig, aiEnabledFor, aiAdminView, saveAiSettings, removeAiKey, testAiKey, usableModels, aiMonthUsage, aiMonthBySite, pointsLeft } from "./ai.js";
 import { saveProviderKey, listProviderModels, providerKeys } from "./providers.js";
 import { aiSocialPost, aiReportSummary } from "./aiExtras.js";
@@ -160,13 +161,24 @@ function later(c, p) {
 export function createApp({ fetchImpl = (...a) => fetch(...a) } = {}) {
   const app = new Hono();
 
-  app.onError((err, c) => {
+  app.onError(async (err, c) => {
+    // 最近的錯誤: every 5xx is kept for the admin (who, where it ran, what the AI service said).
+    const keep = async (status, message, detail) => {
+      const cf = c.req.raw.cf || {};
+      const entry = { status, method: c.req.method, path: new URL(c.req.url).pathname, message, detail, colo: cf.colo, country: cf.country, user: c.get("user")?.email };
+      console.error("api", status, entry.method, entry.path, "colo=" + (cf.colo || "?"), message, detail || "");
+      const job = recordError(c.env, entry);
+      try {
+        c.executionCtx.waitUntil(job);
+      } catch {
+        await job; // no execution context (tests, the dev server)
+      }
+    };
     if (err instanceof RepoError) {
-      // Where it ran, for the Worker's logs: an AI service can refuse a request by location.
-      if (err.status >= 500) console.error("api", err.status, c.req.method, new URL(c.req.url).pathname, "colo=" + (c.req.raw.cf?.colo || "?"), err.message);
+      if (err.status >= 500) await keep(err.status, err.message, err.detail);
       return c.json({ error: err.message, ...err.extra }, err.status);
     }
-    console.error(err);
+    await keep(500, "伺服器發生錯誤", String(err?.stack || err?.message || err));
     return c.json({ error: "伺服器發生錯誤：" + (err.message || err) }, 500);
   });
 
@@ -398,6 +410,11 @@ export function createApp({ fetchImpl = (...a) => fetch(...a) } = {}) {
 
   // AI 助手設定. The key goes in and never comes back out: every reply
   // carries only its last four characters.
+  app.get("/api/admin/errors", requireAdmin, async (c) => c.json({ errors: await recentErrors(c.env) }));
+  app.delete("/api/admin/errors", requireAdmin, async (c) => {
+    await clearErrors(c.env);
+    return c.json({ errors: [] });
+  });
   app.get("/api/admin/ai", requireAdmin, async (c) => c.json(await aiAdminView(c.env)));
   app.put("/api/admin/ai", requireAdmin, async (c) => {
     const body = await c.req.json().catch(() => ({}));

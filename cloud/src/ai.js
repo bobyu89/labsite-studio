@@ -184,19 +184,20 @@ export function client(key, fetchImpl, timeout = 60_000) {
   return new Anthropic({ apiKey: key, fetch: fetchImpl, maxRetries: 1, timeout });
 }
 
-// The SDK's typed errors, as messages a teacher can act on.
+// The SDK's typed errors, as messages a teacher can act on. What the service
+// itself said goes on `.detail`, for the admin's 最近的錯誤 (errlog.js) only.
+const said = (e) => `Anthropic ${e.status ?? "連線失敗"} ${e.error?.error?.type || e.name || ""}: ${e.error?.error?.message || e.message || ""}`;
+const withDetail = (err, e) => Object.assign(err, { detail: said(e) });
 export function aiError(e) {
-  if (e instanceof Anthropic.RateLimitError) return new RepoError(503, "AI 服務忙碌中，請稍後再試。");
+  if (e instanceof Anthropic.RateLimitError) return withDetail(new RepoError(503, "AI 服務忙碌中，請稍後再試。"), e);
   // 401: the key itself. 403: the key is known but this request is not allowed
   // (no access to the model, or the request came from a place the service does
   // not serve). Told apart so the admin knows where to look.
-  if (e instanceof Anthropic.AuthenticationError) return new RepoError(500, "AI 金鑰無效，請聯絡管理者到「平台設定」重新放入金鑰。");
-  if (e instanceof Anthropic.PermissionDeniedError) {
-    console.error("anthropic 403", e.error?.error?.type || "", e.message);
-    return new RepoError(502, "AI 服務拒絕了這次連線，不是你的操作有問題。請過幾分鐘再試一次；還是不行，請把這段話傳給管理者（AI 服務回應 403）。");
-  }
-  if (e instanceof Anthropic.BadRequestError) return new RepoError(502, "AI 請求格式錯誤：" + e.message);
-  if (e instanceof Anthropic.APIError) return new RepoError(502, `AI 服務回應錯誤（${e.status ?? "連線"}），請稍後再試。`);
+  if (e instanceof Anthropic.AuthenticationError) return withDetail(new RepoError(500, "AI 金鑰無效，請聯絡管理者到「平台設定」重新放入金鑰。"), e);
+  if (e instanceof Anthropic.PermissionDeniedError)
+    return withDetail(new RepoError(502, "AI 服務拒絕了這次連線，不是你的操作有問題。請過幾分鐘再試一次；還是不行，請把這段話傳給管理者（AI 服務回應 403）。"), e);
+  if (e instanceof Anthropic.BadRequestError) return withDetail(new RepoError(502, "AI 請求格式錯誤：" + e.message), e);
+  if (e instanceof Anthropic.APIError) return withDetail(new RepoError(502, `AI 服務回應錯誤（${e.status ?? "連線"}），請稍後再試。`), e);
   return e;
 }
 
