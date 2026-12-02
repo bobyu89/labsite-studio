@@ -1,0 +1,130 @@
+/* 大字 — the lab's name as a poster. It runs across the page in very large
+   condensed capitals, the photo overlaps its lower edge, and the ways in are
+   listed on a small frosted card to the right. */
+html {
+  --h-weight: 700;
+  --h-track: -0.01em;
+}
+.directory > .wrap {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  column-gap: clamp(16px, 3vw, 40px);
+  align-items: end;
+}
+.directory__head,
+.directory__sign {
+  display: contents;
+}
+/* Grey, but dark enough to read: this is the page's main heading, so the
+   photo only touches its lower edge and never covers a letter. Browsers that
+   can (text-fit) stretch each line to the full width. */
+.directory__title {
+  grid-column: 1 / -1;
+  grid-row: 1;
+  font-size: clamp(3.5rem, 0.6rem + 12vw, 8.75rem);
+  line-height: 0.98;
+  letter-spacing: -0.02em;
+  text-align: center;
+  text-transform: uppercase;
+  color: color-mix(in srgb, var(--ink) 56%, var(--wall));
+  text-fit: grow per-line-all 200%;
+}
+.directory__photo {
+  grid-column: 2;
+  grid-row: 2 / span 2;
+  z-index: 1;
+  aspect-ratio: 4 / 3;
+  margin-top: calc(-1 * clamp(0.75rem, 2.2vw, 2rem));
+  box-shadow: 0 32px 60px -32px color-mix(in srgb, var(--ink) 50%, transparent);
+}
+.directory__other {
+  grid-column: 1;
+  grid-row: 2;
+  align-self: end;
+  padding-bottom: 10px;
+}
+.directory__lede {
+  grid-column: 1;
+  grid-row: 3;
+  font-size: 0.98rem;
+}
+.directory .directory__zones {
+  grid-column: 3;
+  grid-row: 2 / span 2;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+  padding: 6px 20px 16px;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--plate) 70%, transparent);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+}
+/* A reading from the field: one hand-drawn wave closes the card. */
+.directory .directory__zones::after {
+  content: "";
+  height: 22px;
+  margin-top: 14px;
+  background: var(--ink);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 22'%3E%3Cpath d='M1 11c4 0 4-7 8-7s4 15 8 15 4-17 8-17 4 16 8 16 4-12 8-12 4 9 8 9 4-6 8-6 4 4 8 4 4-3 8-3 4 2 8 2 4-1 8-1h30' fill='none' stroke='black' stroke-width='1.4' stroke-linecap='round'/%3E%3C/svg%3E") left center / auto 100% no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 22'%3E%3Cpath d='M1 11c4 0 4-7 8-7s4 15 8 15 4-17 8-17 4 16 8 16 4-12 8-12 4 9 8 9 4-6 8-6 4 4 8 4 4-3 8-3 4 2 8 2 4-1 8-1h30' fill='none' stroke='black' stroke-width='1.4' stroke-linecap='round'/%3E%3C/svg%3E") left center / auto 100% no-repeat;
+}
+.directory .zone-band__link {
+  padding: 12px 0;
+  border: 0;
+  border-bottom: 1px solid var(--rule);
+  border-radius: 0;
+  background: none;
+}
+.directory .zone-band__label {
+  font-family: var(--font);
+  font-size: 1rem;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+.directory .zone-band__other {
+  display: none;
+}
+.directory .zone-band__desc {
+  margin-top: 2px;
+  font-size: 0.85rem;
+}
+.directory .zone-band__arrow {
+  width: 18px;
+  height: 18px;
+}
+.sign h2,
+.page-sign__title,
+.stat__value {
+  text-transform: uppercase;
+}
+.page-sign__title {
+  font-size: clamp(2.75rem, 1.2rem + 5.5vw, 6rem);
+  line-height: 1;
+}
+@media (max-width: 860px) {
+  .directory > .wrap {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .directory__title,
+  .directory__photo,
+  .directory__other,
+  .directory__lede,
+  .directory .directory__zones {
+    grid-column: 1;
+    grid-row: auto;
+  }
+  .directory__title {
+    text-align: left;
+  }
+  .directory__photo {
+    margin-top: 16px;
+  }
+  .directory__other {
+    padding: 24px 0 6px;
+  }
+  .directory .directory__zones {
+    margin-top: 24px;
+  }
+}

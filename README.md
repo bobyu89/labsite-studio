@@ -100,12 +100,12 @@ npm --prefix cloud run deploy
 | 論文與成員總表（v4.25） | 「資料 › 論文與成員總表」：所有論文清單（中英文頁）整理成一張表（`src/site/contentIndex.js`），標出重複、英文頁沒有、只有英文頁有、沒有 DOI、看不出年份；可刪重複、加到英文頁、找 DOI（`/api/lookup/search`，Crossref 標題搜尋，只列標題相近的）。成員中英文與照片狀態並列。這是把內容從「網頁上的字」變成「資料」的第一步 |
 | 前 10 分鐘引導（v4.25） | 範本建立的網站在左上角顯示「把範本變成你的網站」六步驟，依發布前檢查的範例文字／範例照片自動打勾（`GettingStarted.jsx`） |
 | 今天想改什麼／新手步驟（v4.25） | 打開網站先看到大按鈕首頁（`StartScreen.jsx`，只列這個網站有的功能，並提醒待核准、未發布、中英不同步），可勾「下次直接進入」；第一次使用有逐步亮出畫面重點的新手步驟（`Tour.jsx`，localStorage `labsite.tour.v1`） |
-| 建立網站精靈（v4.26，AI） | 管理者「建立新網站：AI 精靈」：認識研究室 → 網站結構 → 風格（四種版型＋AI 配色）→ 內容初稿 → 建立。`POST /api/admin/wizard/plan`（`aiSitePlan`，只用老師給的事實）、`/api/admin/wizard/themes`；建立時 `POST /api/sites` 帶 `wizard`，由 `src/site/wizard.js` 把初稿填進 `labsite/template.json` 的 `slots`、刪掉不要的頁面（NAV、導引帶、連結一起）、改英文名稱、研究室資料與配色；`wizardPreview.js` 在瀏覽器即時預覽首頁 |
+| 建立網站精靈（v4.26，AI） | 管理者「建立新網站：AI 精靈」：認識研究室 → 網站結構 → 風格（九種版型、十一個風格包＋AI 配色）→ 內容初稿 → 建立。`POST /api/admin/wizard/plan`（`aiSitePlan`，只用老師給的事實）、`/api/admin/wizard/themes`；建立時 `POST /api/sites` 帶 `wizard`，由 `src/site/wizard.js` 把初稿填進 `labsite/template.json` 的 `slots`、刪掉不要的頁面（NAV、導引帶、連結一起）、改英文名稱、研究室資料與配色；`wizardPreview.js` 在瀏覽器即時預覽首頁 |
 | 分享草稿（v4.27） | `preview_links`（migration 0007）；公開網站 `/<slug>/_draft/<token>/` 顯示最新草稿或固定版本，頁面標示「草稿預覽」、`X-Robots-Tag: noindex`、不計入造訪；1～30 天到期、可收回（`/api/sites/:id/preview-links`） |
 | 在頁面上留言（v4.27） | `comments`（migration 0007）；每段可留言、已處理、刪除（留言的人或老師）；段落清單數字、今天想改什麼提醒；段落移動後依標題找回（`Comments.jsx`） |
 | 網站體檢（v4.27） | `src/site/health.js` 依最新消息日期、論文與成員總表、發布前檢查、中英不同步、未發布天數、留言、造訪找出問題並加權排序；開啟 AI 時 `/api/sites/:id/health`（`aiHealth`）挑 5 件、白話說明、指出英文首頁的錯句（只接受原文裡有的句子） |
 | 設計規範（v4.28） | `src/site/design.js`：8 個領域規則、兩種頁面語域、34 條反模式、12 個指令；`designBrief` 由 `cloud/src/ai.js` 的 `withDesign` 放進每個 AI 請求的系統提示；全文 `docs/DESIGN-STANDARD.md` |
-| 自動設計檢查（v4.28） | `src/site/designCheck.js` 18 條（漸層、卡片、emoji、置中、灰字、動畫、空詞、輪播、計數器、PDF、字體、連結文字、對比、標題、字級、照片大小、成員照片比例與職稱）；讀頁面、CSS、檔案大小與圖片檔頭，不用 AI；四種版型與六個風格包本身都是零 |
+| 自動設計檢查（v4.28） | `src/site/designCheck.js` 18 條（漸層、卡片、emoji、置中、灰字、動畫、空詞、輪播、計數器、PDF、字體、連結文字、對比、標題、字級、照片大小、成員照片比例與職稱）；讀頁面、CSS、檔案大小與圖片檔頭，不用 AI；九種版型與十一個風格包本身都是零 |
 | 設計規範指令（v4.28） | AI 助手 12 個按鈕；`/api/sites/:id/assistant` 接 `command`，只帶該指令的規則領域、伺服器端只保留它允許的修改種類；更沉穩／更醒目可提出 `set_theme`（編輯器先檢查對比） |
 | 研究室檔案（v4.28） | `src/site/labProfile.js`；`GET/PUT /api/sites/:id/lab`（老師可改），存在 `settings` 的 `lab:<siteId>`；精靈的回答自動成為第一版；所有 AI 請求帶入 |
 | 學術風格包（v4.28） | `src/site/stylePacks.js` 六包（版型＋色彩變數＋字體＋語氣）；精靈的風格步驟改成挑風格包，AI 依研究主題推薦（`aiSitePlan` 的 `pack`、`one_line`） |
@@ -132,6 +132,7 @@ npm --prefix cloud run deploy
 | 招生報名表（v4.37） | `cloud/src/visitors.js`：`form:<siteId>` 設定；公開網站在指定頁（與英文頁）的 `</main>` 前加上表單（`formHtml`，含個資告知與同意）；`POST <網站>/_form` 只收同網站來源，隱藏欄位與填寫時間擋機器人，每站每天 40 筆；D1 `form_entries`（migration 0009），一年後刪除。老師專用：`GET/PUT /form`、`PUT/DELETE /form/entries/:id`；`VisitorTools.jsx` 的 `FormInbox` |
 | 訪客問答小幫手（v4.37） | `ask:<siteId>` 設定；公開網站每頁加上右下角視窗（`askHtml`）；`POST <網站>/_ask` → `answerVisitor`：已發布頁面轉成文字（依語言，最多 6 萬字）交給 Claude Haiku 5.5（`aiVisitorAnswer`），只依網站內容回答；每題 1 點算在網站點數、每天 60 題，超過時回一句請改用聯絡方式；問題記在 `events`（`ai_ask`，不記是誰）。Max 方案；`AskSettings` |
 | AI 轉送（v4.43） | `cloud/src/relay.js`：Durable Object `AiRelay` 建在 `us` 管轄區（保證只在美國執行），只轉送 Anthropic／OpenAI／Gemini 的請求、不存資料；`viaRelay(env, fetchImpl)` 包住所有 AI 呼叫，沒有綁定或轉送失敗時直接送出。`GET /api/where` 回報請求進來的機房與轉送所在地。`wrangler.api.toml`：`AI_RELAY` 綁定＋`new_sqlite_classes`；`[placement]` 只是提示 |
+| 五個新版型（v4.44） | 人像 `portrait`、大字 `wordmark`、脈動 `pulse`、留白 `airy`、林間 `grove`，各配一個風格包（人物為先、大字海報、照護脈動、極簡留白、林間靜養）。五個版型共用 `tools/skins/base.css`，各自只寫首頁主視覺（`tools/skins/<id>.css`）；`npm run skins`（`tools/build-skins.js`）組成 `templates/basic/labsite/skins/<id>/site.css`，動畫區塊從 `css/site.css` 複製。標記不變，所以編輯、中英對照、區塊庫、動畫設定照舊。版面參考自管理者有授權的設計庫，樣式、圖形全部自己寫，沒有使用對方的程式碼、圖片或影片 |
 | 檢查後的修正（v4.42） | 標註清單在助手回答後才清空（`send` 回傳是否成功）、可拖拉排序（`useDragReorder`＋方向鍵）；展示廊改用原生 `<dialog>.showModal()`，受邀老師未設密碼時先要求設定；`?ls-edit` 轉址收掉開頭多餘的斜線；精靈點數事後入帳用 `"settle"`（封頂、不丟錯）；非預期錯誤只記種類與位置；「全部套用」逐張等畫面更新 |
 | 最近的錯誤（v4.41） | `cloud/src/errlog.js`：`app.onError` 把每個 5xx 記到 `settings` 的 `errors`（最多 40 筆）：時間、路徑、使用者、訊息、`colo`、國家；AI 失敗另記 AI 服務的原話（`aiError` 的 `.detail`，不回傳給使用者）；金鑰樣式的字串會遮掉。`GET/DELETE /api/admin/errors`；`RecentErrors.jsx` 在平台設定 |
 | API 執行位置與 AI 錯誤訊息（v4.40） | `cloud/wrangler.api.toml`：`[placement] region = "aws:ap-northeast-1"`（`/api/*` 固定在東京附近執行，避免被導到 AI 服務不接受的地區）、`[observability]`。`aiError` 把 401（金鑰無效）和 403（服務拒絕連線）分成兩則訊息；`app.onError` 記錄 5xx 的路徑與 `colo`。精靈的 AI 點數在 AI 回答成功後才扣（`useBuildAi(..., charge)`） |

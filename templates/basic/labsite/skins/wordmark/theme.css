@@ -1,0 +1,32 @@
+/* Theme tokens for the 大字 (wordmark) skin. Same variable names as every
+   skin, so a lab's colours can be carried across; fonts are loaded here. */
+@import url("https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&family=Barlow:wght@400;500;600&family=Barlow+Condensed:wght@600;700&display=swap");
+
+/* Stone grey and near-black, with one red (--mark) kept for keyboard focus:
+   the page is the lab's name, the photo and very little else. */
+:root {
+  --zone-research: #3f6b3a;
+  --zone-team: #4b5563;
+  --zone-publications: #8a3324;
+  --zone-join: #1f2937;
+  --on-zone: #ffffff;
+  --on-join: #ffffff;
+
+  /* Keyboard focus ring. */
+  --mark: #d7331f;
+
+  --ink: #141414;
+  --ink-soft: #555555;
+  --wall: #ebebea;
+  --plate: #f8f8f7;
+  --rule: #cdcdcb;
+
+  /* Reading text; headings use the condensed display face. */
+  --font: "Barlow", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif;
+  --font-display: "Barlow Condensed", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif;
+  /* How much the site moves: none, subtle or lively. Visitors who ask their
+     system for reduced motion always get none. */
+  --motion: subtle;
+  --radius: 10px;
+  --max: 1280px;
+}

@@ -1,0 +1,90 @@
+/* 人像 — the people come first. A tall photo runs off the right edge of the
+   page and fades into the warm ground on its left; the lab's name sits beside
+   it in large, light type. The ways in are a quiet strip underneath. */
+html {
+  --h-weight: 400;
+  --h-track: -0.025em;
+}
+.directory__head {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  min-height: clamp(400px, 46vw, 600px);
+}
+.directory__sign {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 18px;
+  padding-block: 32px;
+}
+.directory__other {
+  order: -1;
+}
+.directory__title {
+  font-size: clamp(2.5rem, 1.2rem + 4.6vw, 5rem);
+  line-height: 1.06;
+}
+.directory__lede {
+  max-width: 26em;
+}
+/* Out to the page edge and up under the header; soft on the text side. */
+.directory__photo {
+  margin: calc(-1 * clamp(32px, 5vw, 72px)) calc(-1 * var(--edge)) 0 -10%;
+  border-radius: 0;
+  background: transparent;
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 30%);
+  mask-image: linear-gradient(to right, transparent, #000 30%);
+}
+.directory__photo figcaption {
+  left: auto;
+  right: var(--edge);
+}
+.directory .directory__zones {
+  grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+  gap: 0 clamp(16px, 3vw, 40px);
+  border-top: 1px solid var(--ink);
+}
+.directory .zone-band__link {
+  padding: 18px 0 4px;
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
+.directory .zone-band__label {
+  font-size: 1.1rem;
+  font-weight: 500;
+}
+.directory .zone-band__label::before {
+  width: 0.9em;
+  height: 0.9em;
+}
+.directory .zone-band__link:hover .zone-band__label,
+.directory .zone-band__link:focus-visible .zone-band__label {
+  text-decoration: underline;
+  text-underline-offset: 0.3em;
+  text-decoration-thickness: 1px;
+}
+.sign h2,
+.page-sign__title {
+  font-weight: 400;
+}
+@media (max-width: 860px) {
+  .directory__head {
+    grid-template-columns: minmax(0, 1fr);
+    min-height: 0;
+  }
+  .directory__sign {
+    padding-block: 8px 24px;
+  }
+  .directory__photo {
+    aspect-ratio: 4 / 3;
+    margin: 0 calc(-1 * var(--gutter)) 24px;
+    -webkit-mask-image: linear-gradient(to bottom, transparent, #000 22%);
+    mask-image: linear-gradient(to bottom, transparent, #000 22%);
+  }
+  .directory__photo figcaption {
+    right: var(--gutter);
+  }
+}

@@ -89,7 +89,7 @@ test("【】 headings: one field, accents written back into their own elements",
 test("template skins: index lists them, applySkin swaps the stylesheets", () => {
   const { index, bundles } = bundleTemplates();
   const basic = index.find((t) => t.id === "basic");
-  assert.deepEqual(basic.skins.map((s) => s.id), ["guide", "atlas", "notebook", "journal"]);
+  assert.deepEqual(basic.skins.map((s) => s.id), ["guide", "atlas", "notebook", "journal", "portrait", "wordmark", "pulse", "airy", "grove"]);
   assert.equal(basic.skins.find((s) => s.current).id, "guide");
   const files = bundles.basic.files.map((f) => ({ path: f.path, bytes: f.text != null ? enc.encode(f.text) : new Uint8Array() }));
   const out = applySkin(files, "journal");

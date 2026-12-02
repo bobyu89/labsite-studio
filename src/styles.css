@@ -9880,10 +9880,13 @@ button.pi-source:hover:not(:disabled) {
   color: var(--g-ink);
 }
 /* A native modal <dialog> filling the window (the browser's own box is a centred card). */
+/* 100vw / 100dvh are in screen pixels; with the editor text size at 大／特大
+   the page is zoomed, so they are scaled back or the window overflows the
+   screen and its close button and last rows are cut off. */
 dialog.gallery {
-  width: 100vw;
+  width: calc(100vw / var(--ui-zoom, 1));
   max-width: none;
-  height: 100dvh;
+  height: calc(100dvh / var(--ui-zoom, 1));
   max-height: none;
   margin: 0;
   padding: 0;
