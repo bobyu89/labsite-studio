@@ -1,0 +1,259 @@
+/* 拼貼 — a gallery wall. On the left the name in the heaviest capitals, a
+   sentence, and the ways in as black bars; on the right a mosaic of rounded
+   tiles: the photo, two flat colours and the caption. Numbers on inner pages
+   are tiles of colour too. */
+html {
+  --h-weight: 800;
+  --h-track: -0.035em;
+  --tile: calc(var(--radius) * 1.1);
+}
+
+/* Header: every menu entry is an outlined pill. */
+.site-header {
+  background: color-mix(in srgb, var(--wall) 90%, transparent);
+  border-bottom: 0;
+}
+.zones {
+  gap: 6px;
+}
+.zone-plate {
+  min-height: 38px;
+  border: 1.5px solid var(--ink);
+}
+.zone-plate strong {
+  font-weight: 600;
+}
+.zone-plate:hover {
+  background: var(--ink);
+  color: var(--plate);
+}
+.lang {
+  background: var(--mark);
+}
+
+/* The opening view: words and bars on the left, the mosaic on the right. */
+.directory > .wrap {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+  gap: clamp(24px, 3vw, 40px) clamp(24px, 5vw, 72px);
+}
+.directory__head {
+  display: contents;
+}
+.directory__sign {
+  grid-column: 1;
+  grid-row: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-self: end;
+  gap: 18px;
+}
+.directory__title {
+  font-size: clamp(2.7rem, 1.4rem + 4.6vw, 5.6rem);
+  font-weight: 800;
+  line-height: 1.06;
+  text-transform: uppercase;
+  overflow-wrap: break-word;
+}
+/* English names run longer, so they are set a size smaller. */
+.directory__title:lang(en) {
+  font-size: clamp(2.2rem, 1.2rem + 3vw, 3.8rem);
+  -webkit-hyphens: auto;
+  hyphens: auto;
+}
+/* Three small tiles stand before the other language. */
+.directory__other,
+.page-sign__other {
+  order: -1;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--ink);
+}
+.directory__other::before,
+.page-sign__other::before {
+  content: "";
+  width: 0.85em;
+  height: 0.85em;
+  flex: none;
+  margin-right: 2.3em;
+  border-radius: 3px;
+  background: var(--zone-research);
+  box-shadow:
+    1.15em 0 0 var(--mark),
+    2.3em 0 0 var(--zone-team);
+}
+.directory__lede {
+  max-width: 28em;
+  font-size: 1.1rem;
+}
+.directory__photo {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-rows: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  aspect-ratio: 1;
+  overflow: visible;
+  border-radius: 0;
+  background: none;
+}
+.directory__photo img {
+  grid-column: 1 / span 2;
+  grid-row: 1 / span 2;
+  min-height: 0;
+  border-radius: var(--tile);
+  background: var(--plate);
+}
+.directory__photo::before,
+.directory__photo::after {
+  content: "";
+  border-radius: var(--tile);
+}
+.directory__photo::before {
+  grid-column: 3;
+  grid-row: 1;
+  background: var(--zone-research);
+}
+.directory__photo::after {
+  grid-column: 3;
+  grid-row: 2 / span 2;
+  background: var(--mark);
+}
+.directory__photo figcaption {
+  position: static;
+  grid-column: 1 / span 2;
+  grid-row: 3;
+  display: flex;
+  align-items: flex-end;
+  padding: 16px 20px;
+  border-radius: var(--tile);
+  background: var(--zone-team);
+  color: var(--on-zone);
+  font-family: var(--display);
+  font-size: 1.05rem;
+  font-weight: 700;
+}
+/* The ways in: black bars, each with a tile of its colour. */
+.directory .directory__zones {
+  grid-column: 1;
+  grid-row: 2;
+  grid-template-columns: minmax(0, 1fr);
+  align-self: start;
+  gap: 8px;
+}
+.directory .zone-band__link {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0 16px;
+  padding: 12px 20px 12px 12px;
+  border: 0;
+  border-radius: var(--tile);
+  background: var(--ink);
+  color: var(--plate);
+  transition:
+    background-color 0.25s,
+    color 0.25s;
+}
+.directory .zone-band__link::before {
+  content: "";
+  grid-column: 1;
+  grid-row: 1 / span 3;
+  width: 54px;
+  aspect-ratio: 1;
+  border-radius: calc(var(--tile) * 0.62);
+  background: var(--zone);
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--plate) 40%, transparent);
+}
+.directory .zone-band__label {
+  grid-column: 2;
+  font-size: 1.15rem;
+}
+.directory .zone-band__label::before {
+  display: none;
+}
+.directory .zone-band__other {
+  grid-column: 2;
+  color: inherit;
+  opacity: 0.78;
+}
+.directory .zone-band__desc {
+  grid-column: 2;
+  margin-top: 2px;
+  font-size: 0.9rem;
+  color: inherit;
+  opacity: 0.86;
+}
+.directory .zone-band__arrow {
+  grid-column: 3;
+  grid-row: 1 / span 3;
+  color: inherit;
+}
+.directory .zone-band__link:hover,
+.directory .zone-band__link:focus-visible {
+  background: var(--zone);
+  color: var(--on);
+}
+.directory .zone-band__link:hover::before,
+.directory .zone-band__link:focus-visible::before {
+  background: var(--on);
+}
+
+/* Inner pages: capitals again, and tiles of colour for the numbers. */
+.page-sign__inner {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+.page-sign__title,
+.sign h2 {
+  font-weight: 800;
+  text-transform: uppercase;
+}
+.area-list,
+.pub-list,
+.news-list,
+.contact-list,
+.alumni-list {
+  border-top-width: 2px;
+}
+.tag {
+  border-color: var(--ink);
+  font-weight: 600;
+}
+.stats {
+  gap: 10px;
+}
+.stat {
+  padding: 20px 22px 24px;
+  border-top: 0;
+  border-radius: var(--tile);
+  background: var(--zone);
+  color: var(--on);
+}
+.stat__label {
+  color: inherit;
+}
+.stat__label::before {
+  display: none;
+}
+.member__photo,
+.pi__photo,
+.photo img {
+  border-radius: var(--tile);
+}
+.zone-band__link {
+  border: 1.5px solid var(--ink);
+}
+
+@media (max-width: 860px) {
+  .directory > .wrap {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .directory__sign,
+  .directory__photo,
+  .directory .directory__zones {
+    grid-column: 1;
+    grid-row: auto;
+  }
+}

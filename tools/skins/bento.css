@@ -1,0 +1,328 @@
+/* 方格 — a bento box. Everything is a white rounded card on pale grey: a small
+   square portrait beside one large sentence in two tones, the ways in as
+   tiles of different sizes, and every part of an inner page in a card of its
+   own. Small labels are chips. */
+html {
+  --h-weight: 700;
+  --h-track: -0.03em;
+  --card: calc(var(--radius) * 1.3);
+}
+
+/* Header: the menu is one white capsule. */
+.site-header {
+  background: color-mix(in srgb, var(--wall) 84%, transparent);
+  border-bottom: 0;
+}
+.zones {
+  gap: 2px;
+  padding: 4px;
+  border-radius: var(--round);
+  background: var(--plate);
+}
+.zone-plate {
+  min-height: 36px;
+}
+.lang {
+  border-color: var(--plate);
+  background: var(--plate);
+}
+
+/* The opening view: a small portrait and one large sentence. */
+.directory__head {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: clamp(20px, 3vw, 40px);
+  align-items: start;
+}
+.directory__photo {
+  order: -1;
+  width: clamp(96px, 12vw, 168px);
+  aspect-ratio: 1;
+  border-radius: var(--card);
+}
+.directory__photo figcaption {
+  display: none;
+}
+.directory__sign {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+  gap: 12px;
+}
+.directory__title,
+.directory__lede {
+  max-width: 22em;
+  font-family: var(--display);
+  font-size: clamp(1.7rem, 1.1rem + 2.4vw, 3rem);
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1.2;
+  overflow-wrap: break-word;
+}
+/* The second half of the sentence, in grey. */
+.directory__lede {
+  color: color-mix(in srgb, var(--ink) 58%, var(--wall));
+}
+.directory__other {
+  order: -1;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 14px 5px 11px;
+  border-radius: var(--round);
+  background: var(--plate);
+  letter-spacing: 0.06em;
+  color: var(--ink);
+}
+.directory__other::before {
+  content: "";
+  width: 0.6em;
+  height: 0.6em;
+  flex: none;
+  border-radius: 50%;
+  background: var(--zone-team);
+}
+/* The ways in: one large tile, two beside it, one across the foot. */
+.directory .directory__zones {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-auto-rows: minmax(156px, auto);
+  gap: 12px;
+  margin-top: clamp(32px, 5vw, 64px);
+}
+.directory .zone-band {
+  grid-column: span 2;
+}
+.directory .zone-band:first-child {
+  grid-column: span 4;
+  grid-row: span 2;
+}
+.directory .zone-band:nth-child(2):last-child {
+  grid-row: span 2;
+}
+.directory .zone-band:nth-child(4) {
+  grid-column: 1 / -1;
+}
+.directory .zone-band__link {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 4px;
+  padding: 22px;
+  border: 0;
+  border-radius: var(--card);
+  transition: box-shadow 0.3s;
+}
+.directory .zone-band__link:hover,
+.directory .zone-band__link:focus-visible {
+  box-shadow: 0 22px 44px -26px var(--ink);
+}
+.directory .zone-band__label {
+  font-size: 1.4rem;
+}
+.directory .zone-band__label::before {
+  display: none;
+}
+.directory .zone-band__other {
+  order: -1;
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 7px;
+  margin-bottom: auto;
+  padding: 3px 12px 3px 9px;
+  border-radius: var(--round);
+  background: var(--wall);
+  color: var(--ink);
+}
+.directory .zone-band__other::before {
+  content: "";
+  width: 0.6em;
+  height: 0.6em;
+  flex: none;
+  border-radius: 50%;
+  background: var(--zone);
+}
+.directory .zone-band__desc {
+  max-width: 30em;
+  margin-top: 0;
+}
+.directory .zone-band__arrow {
+  position: absolute;
+  right: 18px;
+  top: 18px;
+  width: 36px;
+  height: 36px;
+  padding: 9px;
+  border-radius: 50%;
+  background: var(--ink);
+  color: var(--plate);
+}
+/* The large tile takes its colour; the third is tinted; the fourth is dark. */
+.directory .zone-band:first-child .zone-band__link {
+  padding: clamp(22px, 3vw, 36px);
+  background: var(--zone);
+  color: var(--on);
+}
+.directory .zone-band:first-child .zone-band__label {
+  font-size: clamp(1.8rem, 1.3rem + 1.8vw, 2.8rem);
+}
+.directory .zone-band:first-child .zone-band__desc {
+  color: inherit;
+  font-size: 1.05rem;
+}
+.directory .zone-band:first-child .zone-band__other {
+  background: var(--on);
+  color: var(--zone);
+}
+.directory .zone-band:first-child .zone-band__other::before {
+  background: currentColor;
+}
+.directory .zone-band:first-child .zone-band__arrow {
+  background: var(--on);
+  color: var(--zone);
+}
+.directory .zone-band:nth-child(3) .zone-band__link {
+  background: color-mix(in srgb, var(--zone) 13%, var(--plate));
+}
+.directory .zone-band:nth-child(3) .zone-band__other {
+  background: var(--plate);
+}
+.directory .zone-band:nth-child(4) .zone-band__link {
+  background: var(--ink);
+  color: var(--plate);
+}
+.directory .zone-band:nth-child(4) .zone-band__desc {
+  color: color-mix(in srgb, var(--plate) 82%, var(--ink));
+}
+.directory .zone-band:nth-child(4) .zone-band__arrow {
+  background: var(--plate);
+  color: var(--ink);
+}
+
+/* Inner pages: each part is a card of its own. */
+body > section:not(.directory) {
+  padding-block: 6px;
+  background: var(--wall);
+}
+body > section:not(.directory) > .wrap {
+  padding: clamp(24px, 4.5vw, 56px);
+  border-radius: var(--card);
+  background: var(--plate);
+}
+body > section.page-sign {
+  padding-top: 12px;
+}
+.page-sign__inner {
+  position: relative;
+  overflow: hidden;
+  border-bottom: 0;
+}
+/* A block of the page's colour leans in from the corner. */
+.page-sign__inner::after {
+  content: "";
+  position: absolute;
+  right: -44px;
+  top: -44px;
+  width: clamp(120px, 16vw, 200px);
+  aspect-ratio: 1;
+  border-radius: var(--card);
+  background: var(--zone);
+  transform: rotate(14deg);
+}
+.page-sign__title,
+.page-sign__lede {
+  max-width: min(36em, 100% - clamp(72px, 12vw, 150px));
+}
+.page-sign__other,
+.sign p {
+  justify-self: start;
+  padding: 4px 13px 4px 10px;
+  border-radius: var(--round);
+  background: var(--wall);
+  letter-spacing: 0.06em;
+  color: var(--ink);
+}
+.sign p {
+  padding-inline: 12px;
+}
+body > section.join > .wrap {
+  background: var(--zone-join);
+}
+.join .sign p {
+  background: var(--on-join);
+  color: var(--zone-join);
+}
+[data-page="contact"] .join {
+  background: var(--wall);
+}
+[data-page="contact"] .join > .wrap {
+  background: var(--plate);
+}
+[data-page="contact"] .join .sign p {
+  background: var(--wall);
+  color: var(--ink);
+}
+.area-list,
+.pub-list,
+.news-list,
+.contact-list,
+.alumni-list {
+  border-top-color: var(--rule);
+}
+.pi__col h3,
+.project-table th {
+  border-bottom-color: var(--rule);
+}
+.tag {
+  border: 0;
+  background: var(--wall);
+}
+.next-zones .zone-band__link {
+  border: 0;
+  background: var(--wall);
+}
+/* Numbers are small tiles inside their card. */
+.stats {
+  gap: 12px;
+}
+.stat {
+  padding: 20px 22px 22px;
+  border-top: 0;
+  border-radius: var(--radius);
+  background: var(--wall);
+}
+.site-footer {
+  width: min(100% - 2 * var(--gutter), var(--max));
+  margin: 6px auto 16px;
+  padding: clamp(28px, 4.5vw, 56px);
+  border-radius: var(--card);
+}
+.site-footer .wrap {
+  width: auto;
+}
+
+@media (max-width: 1024px) {
+  .zones {
+    margin: 0 0 10px;
+    padding: 4px;
+  }
+}
+@media (max-width: 860px) {
+  .directory__head {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .directory .directory__zones {
+    grid-template-columns: minmax(0, 1fr);
+    grid-auto-rows: auto;
+  }
+  .directory .zone-band,
+  .directory .zone-band:first-child,
+  .directory .zone-band:nth-child(4),
+  .directory .zone-band:nth-child(2):last-child {
+    grid-column: auto;
+    grid-row: auto;
+  }
+  .directory .zone-band__link {
+    min-height: 148px;
+  }
+}

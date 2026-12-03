@@ -1,0 +1,271 @@
+/* 田野 — a field notebook. Cream paper, typewriter labels, and a ruler of
+   small ticks: the name stands bold on the left above a photo printed in
+   grey, and the ways in run down the right edge as a numbered index against
+   the ruler. The same ticks close every page title. */
+html {
+  --h-weight: 700;
+  --h-track: -0.035em;
+  --round: var(--radius);
+  --tick: repeating-linear-gradient(to bottom, var(--ink) 0 1px, transparent 1px 9px);
+  --tick-x: repeating-linear-gradient(to right, var(--ink) 0 1px, transparent 1px 9px);
+}
+
+/* Header: typed labels on the paper, one ink line beneath. */
+.site-header {
+  background: var(--wall);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  border-bottom: 1px solid var(--ink);
+}
+.masthead__name strong {
+  font-family: var(--label);
+  font-size: 0.95rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.zones {
+  gap: 0;
+}
+.zone-plate {
+  padding-inline: 12px;
+}
+.zone-plate strong {
+  font-size: 0.82rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.zone-plate:hover {
+  background: none;
+  color: var(--zone-research);
+}
+.zone-plate[aria-current="page"] {
+  background: none;
+  color: var(--zone-research);
+  box-shadow: inset 0 -2px 0 currentColor;
+}
+.zone-plate[aria-current="page"] strong {
+  font-weight: 700;
+}
+.lang {
+  border-width: 1px;
+}
+
+/* The opening view: the name and the plate on the left, the index on the right. */
+.directory > .wrap {
+  display: grid;
+  grid-template-columns: minmax(0, 8fr) minmax(0, 4fr);
+  gap: clamp(32px, 5vw, 80px);
+  align-items: end;
+}
+.directory__head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: clamp(36px, 5vw, 56px);
+}
+.directory__sign {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+.directory__title {
+  font-size: clamp(2.6rem, 1.4rem + 4.4vw, 5.2rem);
+  line-height: 1.05;
+  overflow-wrap: break-word;
+}
+.directory__title::after {
+  content: "";
+  display: block;
+  width: 72px;
+  height: 6px;
+  margin-top: 22px;
+  background: var(--mark);
+}
+.directory__other {
+  order: -1;
+  color: var(--zone-research);
+}
+.directory__lede {
+  max-width: 36em;
+  font-family: var(--label);
+  font-size: 0.95rem;
+  line-height: 1.85;
+}
+/* The photo is printed in grey on the paper, with crop marks at two corners. */
+.directory__photo {
+  aspect-ratio: 16 / 8;
+  overflow: visible;
+  border-radius: 0;
+  background: none;
+}
+.directory__photo img {
+  filter: grayscale(1) contrast(1.08);
+  mix-blend-mode: multiply;
+}
+.directory__photo::before,
+.directory__photo::after {
+  content: "";
+  position: absolute;
+  width: 18px;
+  height: 18px;
+}
+.directory__photo::before {
+  left: -8px;
+  top: -8px;
+  border-left: 1px solid var(--ink);
+  border-top: 1px solid var(--ink);
+}
+.directory__photo::after {
+  right: -8px;
+  bottom: -8px;
+  border-right: 1px solid var(--ink);
+  border-bottom: 1px solid var(--ink);
+}
+.directory__photo figcaption {
+  left: auto;
+  right: 0;
+  top: -2.2em;
+  bottom: auto;
+  padding: 0;
+  border-radius: 0;
+  background: none;
+  font-size: 0.72rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+/* The index: right-aligned entries against a ruler. */
+.directory .directory__zones {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+  padding-right: 34px;
+  background: var(--tick) right top / 9px 100% no-repeat;
+  counter-reset: entry;
+}
+.directory .zone-band {
+  counter-increment: entry;
+}
+.directory .zone-band__link {
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: end;
+  gap: 2px;
+  padding: 16px 0;
+  border: 0;
+  background: none;
+  text-align: right;
+  transition: color 0.25s;
+}
+.directory .zone-band__link::after {
+  content: "";
+  position: absolute;
+  right: -34px;
+  top: 50%;
+  width: 20px;
+  height: 2px;
+  background: var(--ink);
+  transition:
+    width 0.25s,
+    background-color 0.25s;
+}
+.directory .zone-band__label {
+  font-family: var(--label);
+  font-size: 1rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.directory .zone-band__label::before {
+  content: counter(entry, decimal-leading-zero);
+  width: auto;
+  height: auto;
+  border-radius: 0;
+  background: none;
+  font-weight: 400;
+  color: var(--ink-soft);
+}
+.directory .zone-band__other,
+.directory .zone-band__desc {
+  grid-column: auto;
+}
+.directory .zone-band__desc {
+  margin-top: 2px;
+  font-size: 0.88rem;
+}
+.directory .zone-band__arrow {
+  display: none;
+}
+.directory .zone-band__link:hover,
+.directory .zone-band__link:focus-visible {
+  color: var(--zone);
+}
+.directory .zone-band__link:hover::after,
+.directory .zone-band__link:focus-visible::after {
+  width: 34px;
+  background: var(--zone);
+}
+
+/* Inner pages: the ruler closes the title. */
+.page-sign__inner {
+  padding-bottom: 38px;
+  border-bottom: 0;
+  background: var(--tick-x) left bottom / 100% 10px no-repeat;
+}
+.page-sign__other {
+  color: var(--zone);
+}
+.page-sign__other::before {
+  width: 1.8em;
+  height: 2px;
+  border-radius: 0;
+}
+.page-sign__lede {
+  font-family: var(--label);
+  font-size: 1rem;
+  line-height: 1.8;
+}
+.sign p {
+  color: var(--zone-research);
+}
+[data-zone] .sign p {
+  color: var(--zone);
+}
+.join .sign p {
+  color: inherit;
+}
+.area,
+.pub,
+.news-item,
+.contact-item,
+.alumnus,
+.pi__list li {
+  border-bottom-style: dashed;
+}
+.tag {
+  background: none;
+  border-color: var(--ink-soft);
+}
+/* Each number stands against its own short ruler. */
+.stat {
+  padding: 4px 0 8px 22px;
+  border-top: 0;
+  background: var(--tick) left top / 9px 100% no-repeat;
+}
+.stat__value {
+  font-family: var(--label);
+  font-weight: 400;
+  letter-spacing: -0.04em;
+}
+.stat__label::before,
+.join__list li::before {
+  border-radius: 0;
+}
+.milestone::before {
+  border-radius: 0;
+  background: var(--wall);
+}
+
+@media (max-width: 860px) {
+  .directory > .wrap {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .directory__photo {
+    aspect-ratio: 4 / 3;
+  }
+}

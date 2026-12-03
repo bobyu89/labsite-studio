@@ -1,0 +1,31 @@
+/* Theme tokens for the 終端 (terminal) skin. Same variable names as every
+   skin, so a lab's colours can be carried across; fonts are loaded here. */
+@import url("https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&family=IBM+Plex+Mono:wght@400;500;600;700&display=swap");
+
+/* Flat black. The zone colours are bright here, because they are read on
+   the dark: text placed on them is the black. Green (--mark) is the prompt,
+   the cursor and the focus ring. */
+:root {
+  --zone-research: #8ae68a;
+  --zone-team: #7cc7e8;
+  --zone-publications: #e8b84a;
+  --zone-join: #f08a76;
+  --on-zone: #0c0d0c;
+  --on-join: #0c0d0c;
+
+  /* Accent and keyboard focus. */
+  --mark: #8ae68a;
+
+  --ink: #e6e6df;
+  --ink-soft: #9a9c93;
+  --wall: #0c0d0c;
+  --plate: #151614;
+  --rule: #2c2e2a;
+
+  --font: "IBM Plex Mono", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", monospace;
+  /* How much the site moves: none, subtle or lively. Visitors who ask their
+     system for reduced motion always get none. */
+  --motion: none;
+  --radius: 0px;
+  --max: 1200px;
+}

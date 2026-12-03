@@ -1,0 +1,32 @@
+/* Theme tokens for the 田野 (field) skin. Same variable names as every
+   skin, so a lab's colours can be carried across; fonts are loaded here. */
+@import url("https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&family=Space+Grotesk:wght@400;500;700&family=Space+Mono:wght@400;700&display=swap");
+
+/* Cream paper and near-black ink. Rust (--zone-research) marks the current
+   page and the small labels; the brighter orange (--mark) is the bar under
+   the name and the focus ring. */
+:root {
+  --zone-research: #b3401a;
+  --zone-team: #2d5d4f;
+  --zone-publications: #7a5a12;
+  --zone-join: #8a2f3c;
+  --on-zone: #ffffff;
+  --on-join: #ffffff;
+
+  /* Accent and keyboard focus. */
+  --mark: #d9622b;
+
+  --ink: #1c1a17;
+  --ink-soft: #5a554c;
+  --wall: #f2ecdf;
+  --plate: #faf6ec;
+  --rule: #d6cdb9;
+
+  --font: "Space Grotesk", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif;
+  --font-label: "Space Mono", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", monospace;
+  /* How much the site moves: none, subtle or lively. Visitors who ask their
+     system for reduced motion always get none. */
+  --motion: subtle;
+  --radius: 2px;
+  --max: 1200px;
+}

@@ -1,0 +1,31 @@
+/* Theme tokens for the 朱紅 (lacquer) skin. Same variable names as every
+   skin, so a lab's colours can be carried across; fonts are loaded here. */
+@import url("https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&family=Red+Hat+Display:wght@400;500;700;800&display=swap");
+
+/* One colour: four shades of lacquer red on cream, and text placed on
+   them is the cream. Gold (--mark) is the small dot beside a label and the
+   focus ring. */
+:root {
+  --zone-research: #b3170f;
+  --zone-team: #8f1d14;
+  --zone-publications: #6e1a12;
+  --zone-join: #4a0f0a;
+  --on-zone: #fff6e6;
+  --on-join: #fff6e6;
+
+  /* Accent and keyboard focus. */
+  --mark: #e9b44c;
+
+  --ink: #1c1210;
+  --ink-soft: #5c4a44;
+  --wall: #f6f0e4;
+  --plate: #fffaf0;
+  --rule: #e0d3bf;
+
+  --font: "Red Hat Display", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif;
+  /* How much the site moves: none, subtle or lively. Visitors who ask their
+     system for reduced motion always get none. */
+  --motion: subtle;
+  --radius: 16px;
+  --max: 1200px;
+}

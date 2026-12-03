@@ -1,0 +1,31 @@
+/* Theme tokens for the 拼貼 (mosaic) skin. Same variable names as every
+   skin, so a lab's colours can be carried across; fonts are loaded here. */
+@import url("https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&family=Bricolage+Grotesque:wght@400;500;600;700;800&display=swap");
+
+/* Off-white wall, black type, and flat tiles of red, blue, green and violet.
+   Yellow (--mark) is the tall tile beside the photo, the language button and
+   the focus ring. */
+:root {
+  --zone-research: #cf2e1d;
+  --zone-team: #1f55c0;
+  --zone-publications: #0b6b4f;
+  --zone-join: #6a35b8;
+  --on-zone: #ffffff;
+  --on-join: #ffffff;
+
+  /* Accent and keyboard focus. */
+  --mark: #ffc928;
+
+  --ink: #111111;
+  --ink-soft: #55534e;
+  --wall: #f4f2ed;
+  --plate: #ffffff;
+  --rule: #d9d5cb;
+
+  --font: "Bricolage Grotesque", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif;
+  /* How much the site moves: none, subtle or lively. Visitors who ask their
+     system for reduced motion always get none. */
+  --motion: subtle;
+  --radius: 20px;
+  --max: 1200px;
+}
