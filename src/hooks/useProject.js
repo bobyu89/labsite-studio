@@ -441,6 +441,26 @@ export function useProject(notify) {
     }
   }
 
+  // 從研究平台同步: what was typed is saved first, then the server saves the
+  // platform's changes as one version and the editor reopens on it.
+  async function syncPlatformCloud() {
+    if (!cloudSiteId) return null;
+    setBusy(true);
+    try {
+      if (!(await flushRef.current())) return null;
+      await saveQueue.current;
+      const r = await cloudCalls.platformSync(cloudSiteId);
+      await refreshCloud();
+      if (r.commit) await openSource(cloudSource(r.site), current);
+      return r;
+    } catch (e) {
+      setError("從研究平台同步失敗：" + e.message);
+      return null;
+    } finally {
+      setBusy(false);
+    }
+  }
+
   /* ------------------------------------------------------------ GitHub */
   const loginGithub = async () => {
     if (!loginAvailable(gh.config)) {
@@ -2018,6 +2038,7 @@ export function useProject(notify) {
     openCloud,
     publishCloud,
     restoreCloud,
+    syncPlatformCloud,
     stagedCount: Object.keys(staged).length,
     openDirectory,
     reopenRemembered,

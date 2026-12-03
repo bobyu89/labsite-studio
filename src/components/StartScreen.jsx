@@ -25,7 +25,8 @@ function setSkipped(on) {
 // wait behind 更多功能 (remembered once opened).
 const FULL_KEY = "labsite.start.full";
 const OPENS_KEY = "labsite.start.opens";
-export const CORE_TILES = ["import", "home", "news", "photos", "pub", "members"];
+// "platform" (從研究平台同步) exists only for a site linked to the research platform.
+export const CORE_TILES = ["platform", "import", "home", "news", "photos", "pub", "members"];
 // When a site has no news, papers … the rest of the six come from these.
 const FILL_TILES = ["health", "site", "ai", "autofix"];
 const store = {

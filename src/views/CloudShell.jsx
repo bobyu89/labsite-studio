@@ -282,6 +282,7 @@ function SiteCard({ p, site, admin }) {
           </p>
           <PlanLine plan={site.plan} />
           {site.inbox > 0 && <p className="site-health">有 {site.inbox} 筆新的報名／詢問，打開「修改」就能看。</p>}
+          {site.platform?.pending > 0 && <p className="site-health">研究平台有 {site.platform.pending} 項更新待發布，打開「修改」看過後按「發布」。</p>}
           {site.papers > 0 && <p className="site-health">ORCID 有 {site.papers} 篇新論文還沒放上網站，打開「修改」就能加入。</p>}
           {site.health && (
             <p className={"site-health" + (site.health.score >= 85 ? " good" : site.health.score >= 60 ? " ok" : "")}>
