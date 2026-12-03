@@ -92,7 +92,7 @@ ACCESS_AUD = ""
 # the whole-host Access setting above is unchanged. Not a secret; put it here
 # (a deploy from main replaces variables set in the dashboard). Empty = /sso
 # answers "not set up" and nobody signs in that way.
-SSO_ACCESS_AUD = ""
+SSO_ACCESS_AUD = "2fee938167a8a33e4249bcc665841ea261747266d4eb4bcb29dca81c939b0d10"
 # Sites made from a template (no GitHub repository of their own) are backed
 # up to sites/<slug>/ in this repository.
 BACKUP_REPO = "bobyu89/labsite-backups"
