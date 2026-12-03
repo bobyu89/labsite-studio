@@ -25,7 +25,23 @@ export function cleanProfile(raw) {
     if (v) out[f.key] = v;
   }
   if (src.pack && /^[a-z]{2,20}$/.test(String(src.pack))) out.pack = String(src.pack);
+  const teacher = cleanTeacher(src.teacher);
+  if (teacher) out.teacher = teacher;
   return out;
+}
+
+// 主持人資料 from the research platform (platformSync.js teacherProfile):
+// kept here so the AI writes with it, including what the site has no place for.
+const TEACHER_FIELDS = { name: 80, title: 120, bio: 3000, expertise: 600, education: 1500, experience: 1500, contact: 400 };
+const TEACHER_LABELS = { title: "職稱", bio: "簡介", expertise: "專長", education: "學歷", experience: "經歷", contact: "聯絡" };
+function cleanTeacher(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const out = {};
+  for (const [k, n] of Object.entries(TEACHER_FIELDS)) {
+    const v = clip(raw[k], n);
+    if (v) out[k] = v;
+  }
+  return Object.keys(out).length ? out : null;
 }
 
 export const isEmptyProfile = (profile) => !PROFILE_FIELDS.some((f) => profile?.[f.key]);
@@ -33,11 +49,15 @@ export const isEmptyProfile = (profile) => !PROFILE_FIELDS.some((f) => profile?.
 // The profile as the AI reads it (and as a person would write LAB.md).
 export function profileText(profile, { name, nameEn, packName } = {}) {
   const p = cleanProfile(profile);
-  if (isEmptyProfile(p) && !name) return "";
+  if (isEmptyProfile(p) && !name && !p.teacher) return "";
   const lines = ["## 研究室檔案（LAB.md）— this lab's own words; they take precedence over the general defaults"];
   if (name) lines.push(`研究室：${clip(name, 80)}${nameEn ? " " + clip(nameEn, 120) : ""}`);
   if (packName) lines.push(`風格包：${packName}`);
   for (const f of PROFILE_FIELDS) if (p[f.key]) lines.push(`${f.label}：${p[f.key]}`);
+  if (p.teacher) {
+    lines.push(`主持人（研究平台的資料）：${p.teacher.name || ""}`);
+    for (const [k, label] of Object.entries(TEACHER_LABELS)) if (p.teacher[k]) lines.push(`　${label}：${p.teacher[k]}`);
+  }
   return lines.join("\n");
 }
 

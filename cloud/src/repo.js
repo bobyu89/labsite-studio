@@ -197,6 +197,32 @@ export async function commitChanges(env, siteId, { files, base = {}, author, mes
   });
 }
 
+// A version beside the draft: `files` written over the tree of `parentId`
+// (a version of this site), without moving the draft. 研究平台同步 uses it to
+// publish only a privacy removal while the draft holds other work that is not
+// ready to go live (platform.js). The draft keeps its own history; publishing
+// it later replaces this version as usual.
+export async function sideCommit(env, siteId, parentId, { files, author, message, now }) {
+  const { tree } = await commitTree(env, siteId, parentId);
+  const before = new Map(tree);
+  for (const f of files) {
+    const path = cleanPath(f.path);
+    if (f.delete) tree.delete(path);
+    else tree.set(path, await putBlob(env, f.bytes));
+  }
+  const changed = diffTrees(before, tree);
+  if (!changed.length) return null;
+  const treeId = await saveTree(env, tree);
+  const at = now ?? Date.now();
+  const id = await sha256Hex(JSON.stringify([siteId, parentId, treeId, author, message, at, randomId()]));
+  await env.DB.prepare(
+    "INSERT INTO commits (id, site_id, parent_id, tree_id, author, message, changed, created_at, auto_since) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL)",
+  )
+    .bind(id, siteId, parentId, treeId, author, message, JSON.stringify(changed), at)
+    .run();
+  return getCommit(env, id);
+}
+
 export async function restoreCommit(env, siteId, commitId, { author, now }) {
   const { commit, tree } = await commitTree(env, siteId, commitId);
   const result = await advanceDraft(

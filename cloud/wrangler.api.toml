@@ -37,7 +37,18 @@ enabled = true
 directory = "../dist"
 binding = "ASSETS"
 not_found_handling = "single-page-application"
-run_worker_first = ["/api/*"]
+# /sso: 用研究平台登入 (src/platform.js) runs in the Worker, not the editor's files.
+run_worker_first = ["/api/*", "/sso"]
+
+# 研究平台整合 (src/platform.js): the lab platform's Worker, over RPC
+# (env.LAB_PLATFORM.siteData(email)). No secret and no public endpoint: only
+# Workers of this account can call it. Deploy lab-platform first (it exports
+# the LabSiteBridge entrypoint), then this Worker. Without the binding the
+# feature is simply hidden.
+[[services]]
+binding = "LAB_PLATFORM"
+service = "lab-platform"
+entrypoint = "LabSiteBridge"
 
 [[d1_databases]]
 binding = "DB"
@@ -71,8 +82,17 @@ STUDIO_URL = "https://labsite-studio-cloud.shiftguard-navicare.workers.dev"
 # Optional Cloudflare Access: team domain (xxx.cloudflareaccess.com) and the
 # application's AUD tag. Empty = sign in with one-time invite links only
 # (`npm --prefix cloud run invite -- <email>` for the first admin).
-ACCESS_TEAM_DOMAIN = ""
+# The team is the lab platform's (研究平台登入 below uses it). With ACCESS_AUD
+# empty it changes nothing for the rest of the editor.
+ACCESS_TEAM_DOMAIN = "solitary-fog-b0ae.cloudflareaccess.com"
 ACCESS_AUD = ""
+# 研究平台登入 (GET /sso, src/platform.js): the AUD tag of the Cloudflare Access
+# application that protects only the path /sso of this host (same Access team
+# as the lab platform, ACCESS_TEAM_DOMAIN above). Separate from ACCESS_AUD so
+# the whole-host Access setting above is unchanged. Not a secret; put it here
+# (a deploy from main replaces variables set in the dashboard). Empty = /sso
+# answers "not set up" and nobody signs in that way.
+SSO_ACCESS_AUD = "2fee938167a8a33e4249bcc665841ea261747266d4eb4bcb29dca81c939b0d10"
 # Sites made from a template (no GitHub repository of their own) are backed
 # up to sites/<slug>/ in this repository.
 BACKUP_REPO = "bobyu89/labsite-backups"

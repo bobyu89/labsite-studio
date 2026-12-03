@@ -35,6 +35,7 @@ import {
   FileText,
   Tray,
   ChatsCircle,
+  ArrowsClockwise,
 } from "@phosphor-icons/react";
 import { IconButton, Field, Modal, download } from "../components/ui";
 import ProjectOpen from "../components/ProjectOpen";
@@ -70,6 +71,7 @@ import ProfileImport from "../components/ProfileImport";
 import SocialPost from "../components/SocialPost";
 import AnnualReport from "../components/AnnualReport";
 import NewPapers from "../components/NewPapers";
+import PlatformSync from "../components/PlatformSync";
 import { FormInbox, AskSettings } from "../components/VisitorTools";
 import { FEATURES, planWith } from "../site/plans.js";
 import { PasswordDialog } from "../components/PasswordLogin";
@@ -234,6 +236,7 @@ export default function Project({ p, device, setDevice, setConfirm }) {
   const [socialOpen, setSocialOpen] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
   const [papersOpen, setPapersOpen] = useState(false);
+  const [platformOpen, setPlatformOpen] = useState(false);
   const [formOpen, setFormOpen] = useState(false);
   const [askOpen, setAskOpen] = useState(false);
   // Right after the 建立網站精靈: 從我的資料帶入 opens first, to fill the new site.
@@ -570,6 +573,8 @@ export default function Project({ p, device, setDevice, setConfirm }) {
   const planTag = (f) => (planHas(f) ? "" : `（${planWith(f)}）`);
   const startTiles = [
     isCloud && p.cloudSite?.inbox > 0 && { id: "inbox-new", icon: <Tray size={30} />, title: `有 ${p.cloudSite.inbox} 筆新的報名／詢問`, text: "來自網站上的報名表", run: go(() => setFormOpen(true)) },
+    // 研究平台同步 (platform.js): only for a site an administrator linked to a platform teacher.
+    isCloud && p.cloudSite?.platform && { id: "platform", icon: <ArrowsClockwise size={30} />, title: "從研究平台同步", text: "論文、學生、個人資料，研究平台改一次網站跟著改", run: go(() => setPlatformOpen(true)) },
     isCloud && p.cloudSite?.papers > 0 && { id: "papers-new", icon: <BookOpen size={30} />, title: `ORCID 有 ${p.cloudSite.papers} 篇新論文`, text: "AI 寫好了消息草稿，看過再加入", run: go(() => setPapersOpen(true)), tone: "ai" },
     aiOn && { id: "import", icon: <FileArrowUp size={30} />, title: "從我的資料帶入", text: "履歷或舊網站，AI 整理好放進網站", run: go(() => setImportOpen(true)), tone: "ai" },
     { id: "health", icon: <Heartbeat size={30} />, title: "網站體檢", text: "看一遍全站，列出最該先處理的事", run: go(() => setHealth(true)), tone: "ai" },
@@ -672,7 +677,8 @@ export default function Project({ p, device, setDevice, setConfirm }) {
         run: go(() => setHealth(true)),
       },
     p.cloudSite?.review?.status === "waiting" && !contributor && { id: "review", text: `${p.cloudSite.review.by.split("@")[0]} 請你看看並發布 →`, run: go(onPublish) },
-    p.cloudSite?.unpublished && !contributor && { id: "publish", text: "看看改了什麼，然後發布 →", run: go(onPublish) },
+    p.cloudSite?.platform?.pending > 0 && !contributor && { id: "platform", text: `研究平台有 ${p.cloudSite.platform.pending} 項更新待發布，看看改了什麼，然後發布 →`, run: go(onPublish) },
+    p.cloudSite?.unpublished && !contributor && !(p.cloudSite?.platform?.pending > 0) && { id: "publish", text: "看看改了什麼，然後發布 →", run: go(onPublish) },
     openComments.length > 0 && {
       id: "comments",
       text: `有 ${openComments.length} 則留言還沒處理 →`,
@@ -848,6 +854,7 @@ export default function Project({ p, device, setDevice, setConfirm }) {
           }}
         />
       )}
+      {isCloud && p.cloudSite?.platform && <PlatformSync p={p} open={platformOpen} onClose={() => setPlatformOpen(false)} />}
       {isCloud && <FormInbox p={p} open={formOpen} onClose={() => setFormOpen(false)} />}
       {isCloud && <AskSettings p={p} open={askOpen} onClose={() => setAskOpen(false)} />}
       {isCloud && <SocialPost p={p} open={socialOpen} onClose={() => setSocialOpen(false)} />}
@@ -1029,6 +1036,23 @@ export default function Project({ p, device, setDevice, setConfirm }) {
       <div className={"studio-body" + (tab === "pair" || tab === "data" ? " wide-inspector" : "")}>
         <aside className="studio-left" aria-label="網站結構">
           {isCloud && <ReviewBanner p={p} onPublish={onPublish} />}
+          {isCloud && p.cloudSite?.platform?.pending > 0 && (
+            <div className="review-banner platform-banner" role="status">
+              <p>
+                研究平台有 <strong>{p.cloudSite.platform.pending}</strong> 項更新待發布<span className="muted">（已存成「研究平台同步」版本，因為網站還有其他沒發布的修改，所以沒有自動發布）</span>
+              </p>
+              <div className="review-actions">
+                {!contributor && (
+                  <Button size="1" color="orange" onClick={onPublish} disabled={p.busy}>
+                    看改了什麼並發布
+                  </Button>
+                )}
+                <button type="button" className="text-link" onClick={() => setPlatformOpen(true)}>
+                  同步紀錄
+                </button>
+              </div>
+            </div>
+          )}
           {isCloud && writable && !contributor && (
             <GettingStarted
               p={p}
@@ -1189,6 +1213,13 @@ export default function Project({ p, device, setDevice, setConfirm }) {
                 <li>
                   <button type="button" onClick={() => setHealth(true)}>
                     網站體檢
+                  </button>
+                </li>
+              )}
+              {isCloud && p.cloudSite?.platform && (
+                <li>
+                  <button type="button" onClick={() => setPlatformOpen(true)}>
+                    從研究平台同步 {p.cloudSite.platform.pending > 0 && <span className="tree-count">{p.cloudSite.platform.pending}</span>}
                   </button>
                 </li>
               )}

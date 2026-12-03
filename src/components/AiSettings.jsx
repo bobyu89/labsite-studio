@@ -7,6 +7,7 @@ import React, { useEffect, useState } from "react";
 import { Button } from "@radix-ui/themes";
 import { WarningCircle, CaretLeft } from "@phosphor-icons/react";
 import BackupSettings from "./BackupSettings";
+import PlatformSettings from "./PlatformSettings";
 import ModelSettings from "./ModelSettings";
 import RecentErrors from "./RecentErrors";
 import { POINT_TABLE } from "../site/aiPoints.js";
@@ -92,7 +93,7 @@ export default function AiSettings({ p, onBack, setConfirm }) {
       <div className="page-heading compact home-heading">
         <div>
           <h1>平台設定</h1>
-          <p>只有管理者看得到：AI 助手的金鑰與用量，以及網站備份到 GitHub 的設定。</p>
+          <p>只有管理者看得到：AI 助手的金鑰與用量、網站備份到 GitHub，以及每個網站對應研究平台的哪位老師。</p>
         </div>
         <Button variant="surface" color="gray" onClick={onBack}>
           <CaretLeft size={16} /> 我的網站
@@ -208,6 +209,8 @@ export default function AiSettings({ p, onBack, setConfirm }) {
           </div>
           <h2 className="settings-heading">GitHub 備份</h2>
           <BackupSettings p={p} setConfirm={setConfirm} />
+          <h2 className="settings-heading">研究平台</h2>
+          <PlatformSettings p={p} />
           <h2 className="settings-heading">出問題時</h2>
           <RecentErrors p={p} />
           <div className="settings-notes">

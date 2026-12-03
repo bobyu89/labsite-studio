@@ -33,7 +33,7 @@ export function citationElement(item) {
 }
 
 // The heading a list sits under ("英文期刊", "中文期刊"), else the section's.
-function headingFor(container, section) {
+export function headingFor(container, section) {
   for (let el = container; el && el !== section; el = el.parentElement) {
     for (let prev = el.previousElementSibling; prev; prev = prev.previousElementSibling) {
       if (/^h[1-6]$/i.test(prev.tagName)) return collapse(prev.textContent);
@@ -135,7 +135,8 @@ function markUp(doc, text, marks) {
 }
 
 // Adds a reference at the top of a "citation" list.
-// values: { text, bold, journal, url }
+// values: { text, bold, journal, url, linkModel? } — linkModel: a link of
+// another entry to copy (class, target, rel) when the first entry has none.
 export function addCitation(section, containerPath, values) {
   const text = collapse(values.text);
   if (!text) return false;
@@ -147,7 +148,7 @@ export function addCitation(section, containerPath, values) {
       const model = cite.querySelector(sel);
       return () => (model ? model.cloneNode(false) : doc.createElement(tag));
     };
-    const link = cite.querySelector("a");
+    const link = cite.querySelector("a") || values.linkModel || null;
     const nodes = markUp(doc, text, [
       { value: collapse(values.bold), make: like("strong, b", "strong") },
       { value: collapse(values.journal), make: like("em, i", "em") },

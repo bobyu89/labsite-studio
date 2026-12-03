@@ -1,6 +1,8 @@
 // 看改了什麼: the changes between two versions, page by page and section by
 // section, with the changed words marked (diff.js). from / to are commit
 // ids, "published" or "draft"; files: [[path, "added" | "modified" | "deleted"]].
+// texts ({ path: { before, after } }) shows changes that are not saved yet
+// (從研究平台同步's preview) instead of reading two versions.
 import React, { useEffect, useState } from "react";
 import { pageLines, textLines, changes, inlineDiff, fileKind } from "../site/diff.js";
 import { pageLabel } from "../hooks/useProject";
@@ -57,12 +59,12 @@ const fileName = (path) => {
   return path;
 };
 
-export default function DiffView({ p, from, to, files }) {
+export default function DiffView({ p, from, to, files, texts }) {
   const siteId = p.cloudSite?.id;
   const [state, setState] = useState(null); // [{ path, kind, status, groups }] or { error }
   const key = [from, to, files.map((f) => f.join(":")).join(",")].join("|");
   useEffect(() => {
-    if (!siteId) return;
+    if (!siteId && !texts) return;
     let alive = true;
     setState(null);
     (async () => {
@@ -71,10 +73,12 @@ export default function DiffView({ p, from, to, files }) {
         list.map(async ([path, status]) => {
           const kind = fileKind(path);
           if (kind === "file" || kind === "style") return { path, kind, status };
-          const [a, b] = await Promise.all([
-            status === "added" || !from ? null : p.cloudCalls.readAt(siteId, path, from),
-            status === "deleted" ? null : p.cloudCalls.readAt(siteId, path, to),
-          ]);
+          const [a, b] = texts
+            ? [texts[path]?.before ?? null, texts[path]?.after ?? null]
+            : await Promise.all([
+                status === "added" || !from ? null : p.cloudCalls.readAt(siteId, path, from),
+                status === "deleted" ? null : p.cloudCalls.readAt(siteId, path, to),
+              ]);
           const lines = kind === "page" ? pageLines : textLines;
           return { path, kind, status, groups: changes(lines(a), lines(b)) };
         }),

@@ -8,6 +8,8 @@
 //   --ai-mock       answer the Claude API with canned themes and assistant
 //                   proposals (no key needed), to work on the AI UI offline
 //   --no-key        with --ai-mock: start without a key, to try 「AI 助手設定」
+//   --platform-fake answer the lab platform's siteData() with sample data
+//                   (dev/platformFake.js), to try 研究平台同步 without it
 //
 //   npm run build            (in labsite-studio/, to refresh ../dist)
 //   npm --prefix cloud run dev:node
@@ -16,6 +18,7 @@ import { readFileSync, existsSync, mkdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { join, normalize } from "node:path";
 import { sqliteD1, dirR2 } from "./bindings.js";
+import { fakeLabPlatform, SAMPLE_SITE_DATA } from "./platformFake.js";
 const flags = new Set(process.argv.slice(2));
 import { createApp } from "../src/api.js";
 import { serve } from "../src/sites.js";
@@ -59,6 +62,7 @@ const env = {
   ...(flags.has("--invite-only") ? { DEV_AUTH: "off" } : {}),
   DB: sqliteD1(join(state, "labsite.sqlite")),
   ...(flags.has("--r2") ? { BLOBS: dirR2(join(state, "blobs")) } : {}),
+  ...(flags.has("--platform-fake") ? { LAB_PLATFORM: fakeLabPlatform((email) => (email.startsWith("nobody") ? null : SAMPLE_SITE_DATA)) } : {}),
   ASSETS,
 };
 // Canned Messages API reply for --ai-mock: three fixed proposals, one of them
