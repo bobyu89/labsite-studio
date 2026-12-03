@@ -1,0 +1,272 @@
+/* 朱紅 — one colour. The opening view is a single field of lacquer red with
+   the name in enormous cream type, the photo as a tilted pebble resting on
+   its last line, and the menu as a cream pill at the top right. Every inner
+   page opens on the same kind of field; everything else is red on cream. */
+html {
+  --h-weight: 800;
+  --h-track: -0.04em;
+  scroll-padding-top: 24px;
+}
+
+/* Header: it lies on the field at the top of the page and scrolls with it. */
+.site-header {
+  position: absolute;
+  inset: 0 0 auto;
+  background: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  border-bottom: 0;
+  color: var(--on-zone);
+}
+.masthead {
+  min-height: 84px;
+}
+.masthead__name span {
+  color: inherit;
+  opacity: 0.82;
+}
+.zones {
+  gap: 2px;
+  padding: 5px;
+  border-radius: var(--round);
+  background: var(--on-zone);
+  color: var(--ink);
+}
+.zone-plate {
+  min-height: 38px;
+}
+.zone-plate strong {
+  font-size: 0.82rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.zone-plate:hover {
+  background: color-mix(in srgb, var(--ink) 10%, transparent);
+}
+.zone-plate[aria-current="page"] {
+  background: var(--zone-research);
+  color: var(--on-zone);
+}
+.lang {
+  border-color: currentColor;
+}
+.lang:hover {
+  background: var(--on-zone);
+  color: var(--ink);
+}
+/* Whatever opens a page leaves room for the header lying on it. */
+body > section:first-of-type {
+  padding-top: clamp(132px, 13vw, 176px);
+}
+
+/* The opening view: one field, one enormous name. */
+.directory {
+  background: var(--zone-research);
+  color: var(--on-zone);
+}
+body > section.directory {
+  padding-bottom: 0;
+}
+.directory__head {
+  display: grid;
+  grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+  gap: 0 clamp(24px, 4vw, 56px);
+  align-items: end;
+}
+.directory__sign {
+  display: contents;
+}
+.directory__title {
+  grid-column: 1 / -1;
+  grid-row: 1;
+  font-size: clamp(3.2rem, 1.2rem + 8vw, 8rem);
+  font-weight: 800;
+  letter-spacing: -0.045em;
+  line-height: 1.04;
+  overflow-wrap: break-word;
+}
+/* English names run longer, so they are set a size smaller. */
+.directory__title:lang(en) {
+  font-size: clamp(2.8rem, 1.2rem + 5.6vw, 6rem);
+}
+.directory__other {
+  grid-column: 1;
+  grid-row: 2;
+  align-self: end;
+  margin-top: clamp(28px, 5vw, 64px);
+  color: inherit;
+}
+.directory__lede {
+  grid-column: 1;
+  grid-row: 3;
+  max-width: 24em;
+  margin-top: 10px;
+  font-size: clamp(1.1rem, 1rem + 0.5vw, 1.45rem);
+  line-height: 1.45;
+  color: inherit;
+}
+/* The photo: a pebble, tilted, resting on the last line of the name. */
+.directory__photo {
+  grid-column: 2;
+  grid-row: 2 / span 2;
+  z-index: 1;
+  justify-self: end;
+  width: min(100%, 430px);
+  aspect-ratio: 5 / 4;
+  margin-top: calc(-1 * clamp(12px, 2.4vw, 30px));
+  border-radius: 58% 42% 55% 45% / 48% 56% 44% 52%;
+  background: var(--zone-join);
+  box-shadow: -12px 28px 44px -14px color-mix(in srgb, var(--zone-join) 82%, #000000);
+  transform: rotate(-5deg);
+}
+.directory__photo figcaption {
+  left: 50%;
+  bottom: 14px;
+  transform: translateX(-50%);
+  background: var(--on-zone);
+  color: var(--ink);
+  white-space: nowrap;
+}
+/* The ways in: columns under hairlines, on the same field. */
+.directory .directory__zones {
+  grid-template-columns: none;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 0 clamp(16px, 2.4vw, 32px);
+  margin-top: clamp(48px, 7vw, 104px);
+}
+.directory .zone-band__link {
+  padding: 18px 0 clamp(28px, 4vw, 48px);
+  border: 0;
+  border-top: 1px solid color-mix(in srgb, var(--on-zone) 55%, transparent);
+  border-radius: 0;
+  background: none;
+  color: inherit;
+  transition: box-shadow 0.25s;
+}
+.directory .zone-band__label {
+  font-size: 1.3rem;
+}
+.directory .zone-band__label::before,
+.page-sign__other::before {
+  background: var(--mark);
+}
+.directory .zone-band__other,
+.directory .zone-band__desc {
+  color: inherit;
+  opacity: 0.88;
+}
+.directory .zone-band__arrow {
+  color: inherit;
+}
+.directory .zone-band__link:hover,
+.directory .zone-band__link:focus-visible {
+  box-shadow: inset 0 4px 0 var(--mark);
+}
+
+/* Inner pages open on a field of their own shade. */
+.page-sign {
+  background: var(--zone);
+  color: var(--on);
+}
+.page-sign__inner {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+.page-sign__title {
+  font-size: clamp(2.8rem, 1.5rem + 5vw, 6.5rem);
+  font-weight: 800;
+  letter-spacing: -0.045em;
+  line-height: 1.06;
+}
+.page-sign__other,
+.page-sign__lede {
+  color: inherit;
+}
+
+/* Everything else: red on cream. */
+.sign h2 {
+  color: var(--zone-research);
+}
+.join .sign h2 {
+  color: inherit;
+}
+.area-list,
+.pub-list,
+.news-list,
+.contact-list,
+.alumni-list {
+  border-top: 2px solid var(--zone-research);
+}
+.pi__col h3,
+.project-table th {
+  border-bottom-color: var(--zone-research);
+}
+.btn {
+  border-color: var(--zone-research);
+  background: var(--zone-research);
+  color: var(--on-zone);
+}
+.btn:hover,
+.btn--ghost {
+  background: transparent;
+  color: var(--zone-research);
+}
+.btn--ghost:hover {
+  background: var(--zone-research);
+  color: var(--on-zone);
+}
+.pub__link {
+  border-color: var(--zone-research);
+  color: var(--zone-research);
+}
+.pub__link:hover {
+  background: var(--zone-research);
+  color: var(--on-zone);
+}
+.tag {
+  border-color: var(--zone-research);
+  background: none;
+  color: var(--zone-research);
+}
+.stat {
+  border-top: 2px solid var(--zone-research);
+}
+.stat__value {
+  font-weight: 800;
+  letter-spacing: -0.04em;
+  color: var(--zone-research);
+}
+.stat__label::before {
+  background: var(--mark);
+}
+.milestone::before {
+  border-color: var(--zone-research);
+  background: var(--mark);
+}
+.site-footer {
+  background: var(--zone-research);
+}
+
+@media (max-width: 1024px) {
+  .zones {
+    margin: 0 0 12px;
+    padding: 5px;
+  }
+}
+@media (max-width: 860px) {
+  .directory__head {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .directory__photo {
+    grid-column: 1;
+    grid-row: auto;
+    justify-self: start;
+    width: min(84%, 340px);
+    margin-top: 28px;
+  }
+  .directory .directory__zones {
+    grid-auto-flow: row;
+  }
+}

@@ -1,0 +1,287 @@
+/* 圖鑑 — a page from a naturalist's guide, in serif on cream. The home page
+   is three columns: the ways in as a numbered list on the left, a framed
+   plate in the middle, and a description card on the right. Double rules
+   open every heading, and everyone's portrait is an oval cameo. */
+html {
+  --h-weight: 600;
+  --h-track: -0.01em;
+  --double: 3px double currentColor;
+}
+
+/* Header: serif entries above a double rule. */
+.site-header {
+  background: var(--wall);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  border-bottom: var(--double);
+}
+.zone-plate {
+  border-radius: 0;
+}
+.zone-plate strong {
+  font-family: var(--display);
+  font-size: 1.05rem;
+}
+.zone-plate:hover {
+  background: none;
+  box-shadow: inset 0 -1px 0 currentColor;
+}
+.zone-plate[aria-current="page"] {
+  background: none;
+  color: var(--ink);
+  box-shadow: inset 0 -3px 0 var(--mark);
+}
+.zone-plate[aria-current="page"] strong {
+  font-weight: 700;
+}
+.lang {
+  border-width: 1px;
+  border-radius: var(--radius);
+  font-family: var(--display);
+}
+:is(.directory__other, .page-sign__other, .zone-band__other, .sign p, .masthead__name span):lang(en) {
+  font-style: italic;
+}
+
+/* The opening view: list, plate, description. */
+.directory > .wrap {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 5fr) minmax(0, 4fr);
+  gap: clamp(20px, 3vw, 40px);
+}
+.directory__head {
+  display: contents;
+}
+.directory .directory__zones {
+  grid-column: 1;
+  grid-row: 1;
+  display: block;
+  align-self: start;
+  border-top: var(--double);
+  counter-reset: entry;
+}
+.directory .zone-band {
+  counter-increment: entry;
+}
+.directory .zone-band__link {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0 12px;
+  padding: 14px 6px;
+  border: 0;
+  border-bottom: 1px solid var(--rule);
+  border-radius: 0;
+  background: none;
+  transition: background-color 0.25s;
+}
+/* A ringed dot of the entry's colour, and its number at the far side. */
+.directory .zone-band__link::before {
+  content: "";
+  grid-column: 1;
+  grid-row: 1 / span 2;
+  width: 28px;
+  aspect-ratio: 1;
+  border: 1px solid var(--zone);
+  border-radius: 50%;
+  background: var(--zone);
+  box-shadow: inset 0 0 0 5px var(--wall);
+}
+.directory .zone-band__link::after {
+  content: counter(entry, decimal-leading-zero);
+  grid-column: 3;
+  grid-row: 1 / span 2;
+  padding: 0 10px;
+  border: 1px solid var(--rule);
+  border-radius: var(--round);
+  background: var(--plate);
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-soft);
+}
+.directory .zone-band__label {
+  grid-column: 2;
+  grid-row: 1;
+  font-size: 1.15rem;
+  font-weight: 600;
+}
+.directory .zone-band__label::before {
+  display: none;
+}
+.directory .zone-band__other {
+  grid-column: 2;
+  grid-row: 2;
+}
+.zone-band__other,
+.directory__other,
+.page-sign__other,
+.sign p {
+  font-family: var(--display);
+  letter-spacing: 0.03em;
+  text-transform: none;
+}
+.directory .zone-band__desc {
+  grid-column: 1 / -1;
+  grid-row: 3;
+  margin-top: 8px;
+  font-size: 0.9rem;
+}
+.directory .zone-band__arrow {
+  display: none;
+}
+.directory .zone-band__link:hover,
+.directory .zone-band__link:focus-visible {
+  background: var(--plate);
+}
+.directory__photo {
+  grid-column: 2;
+  grid-row: 1;
+  aspect-ratio: 4 / 5;
+  margin: 5px;
+  border: 1px solid var(--ink);
+  outline: 1px solid var(--ink);
+  outline-offset: 4px;
+}
+.directory__photo figcaption {
+  left: 50%;
+  bottom: 14px;
+  transform: translateX(-50%);
+  font-family: var(--display);
+  font-size: 0.85rem;
+  white-space: nowrap;
+}
+.directory__sign {
+  grid-column: 3;
+  grid-row: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-self: start;
+  gap: 14px;
+  padding: clamp(20px, 2.4vw, 32px);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  background: var(--plate);
+}
+.directory__title {
+  font-size: clamp(2rem, 1.4rem + 1.8vw, 3.1rem);
+  line-height: 1.16;
+  overflow-wrap: break-word;
+}
+/* English names run longer, so they are set a size smaller. */
+.directory__title:lang(en) {
+  font-size: clamp(1.7rem, 1.2rem + 1.4vw, 2.5rem);
+}
+/* A thin double rule under the name. */
+.directory__title::after {
+  content: "";
+  display: block;
+  height: 5px;
+  margin-top: 18px;
+  border-block: 1px solid var(--ink);
+}
+.directory__other {
+  order: -1;
+  font-size: 1rem;
+  color: var(--zone-research);
+}
+
+/* Inner pages: a centred title over a double rule. */
+.page-sign__inner {
+  justify-items: center;
+  border-bottom: var(--double);
+  text-align: center;
+}
+.page-sign__other {
+  font-size: 1.05rem;
+  color: var(--zone);
+}
+.page-sign__other::before {
+  width: 0.5em;
+  height: 0.5em;
+  border-radius: 0;
+  transform: rotate(45deg);
+}
+.sign {
+  padding-top: 18px;
+  border-top: var(--double);
+}
+.sign p {
+  font-size: 0.95rem;
+}
+.area-list,
+.pub-list,
+.news-list,
+.contact-list,
+.alumni-list {
+  border-top-color: var(--rule);
+}
+.tag {
+  border-color: var(--ink-soft);
+  background: none;
+  font-family: var(--display);
+}
+.btn,
+.pub__link {
+  font-family: var(--display);
+}
+/* Portraits are oval cameos with a fine ring. */
+.member {
+  text-align: center;
+}
+.member__photo {
+  width: min(100%, 11rem);
+  aspect-ratio: 4 / 5;
+  margin-inline: auto;
+  padding: 5px;
+  border: 1px solid var(--ink);
+  border-radius: 50%;
+  background: var(--plate);
+}
+.pi__photo,
+.photo img {
+  border: 1px solid var(--ink);
+}
+.stat {
+  border-top: var(--double);
+}
+.stat__value {
+  font-weight: 500;
+}
+.stat__label::before,
+.milestone::before {
+  border-radius: 0;
+  transform: rotate(45deg);
+}
+
+@media (max-width: 1024px) {
+  .directory > .wrap {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .directory__sign {
+    grid-column: 1;
+  }
+  .directory__photo {
+    grid-column: 2;
+  }
+  .directory .directory__zones {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 32px;
+  }
+}
+@media (max-width: 860px) {
+  .directory > .wrap,
+  .directory .directory__zones {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .directory__sign,
+  .directory__photo,
+  .directory .directory__zones {
+    grid-column: 1;
+    grid-row: auto;
+  }
+  .directory__photo {
+    aspect-ratio: 4 / 3;
+  }
+}

@@ -1,0 +1,247 @@
+/* 框線 — a drafting sheet. One thin black line runs round the whole page,
+   hatched strips divide its parts, and everything sits on visible hairlines:
+   the name centred in two tones, the photo inside a window, and the ways in
+   as a row of ruled cells along the foot. */
+html {
+  --h-weight: 600;
+  --h-track: -0.035em;
+  --hair: 1px solid var(--ink);
+  --hatch: repeating-linear-gradient(135deg, var(--ink) 0 1px, transparent 1px 7px);
+  padding: clamp(6px, 1.2vw, 16px);
+}
+body {
+  border: var(--hair);
+}
+/* A hatched strip where one part ends and the next begins. */
+body > section {
+  position: relative;
+}
+body > section + section::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: 14px;
+  border-block: var(--hair);
+  background: var(--hatch);
+}
+
+/* Header: ruled cells, no pills. */
+.site-header {
+  background: var(--wall);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  border-bottom: var(--hair);
+}
+.masthead {
+  align-items: stretch;
+}
+.zones {
+  gap: 0;
+  border-left: var(--hair);
+}
+.zone-plate {
+  padding-inline: 18px;
+  border-right: var(--hair);
+  border-radius: 0;
+}
+.zone-plate strong {
+  font-size: 0.82rem;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+.zone-plate:hover {
+  background: color-mix(in srgb, var(--ink) 9%, transparent);
+}
+.lang {
+  align-self: center;
+  border-width: 1px;
+  border-radius: 0;
+}
+
+/* The opening view: everything centred down one axis. */
+body > section.directory {
+  padding-block: clamp(40px, 6vw, 88px) 0;
+}
+.directory__head {
+  display: grid;
+  justify-items: center;
+  gap: clamp(28px, 4vw, 48px);
+  text-align: center;
+}
+.directory__sign {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+  gap: 6px;
+}
+.directory__title {
+  font-size: clamp(2.4rem, 1.3rem + 4vw, 4.6rem);
+  line-height: 1.06;
+  overflow-wrap: break-word;
+}
+/* The second tone: the other language, nearly as large, in grey. */
+.directory__other {
+  font-family: var(--display);
+  font-size: clamp(1.5rem, 1rem + 2vw, 2.9rem);
+  font-weight: var(--h-weight);
+  letter-spacing: var(--h-track);
+  line-height: 1.12;
+  text-transform: none;
+  overflow-wrap: break-word;
+}
+.directory__lede {
+  max-width: 34em;
+  margin-top: 16px;
+  font-size: 1.05rem;
+}
+/* The photo sits in a window with a title bar. */
+.directory__photo {
+  width: min(100%, 920px);
+  aspect-ratio: 16 / 9;
+  padding-top: 34px;
+  border: var(--hair);
+  border-radius: 0;
+}
+.directory__photo::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: 34px;
+  border-bottom: var(--hair);
+  background:
+    linear-gradient(var(--mark), var(--mark)) 12px 50% / 9px 9px no-repeat,
+    linear-gradient(var(--ink), var(--ink)) 27px 50% / 9px 9px no-repeat,
+    linear-gradient(var(--ink), var(--ink)) 42px 50% / 9px 9px no-repeat,
+    var(--wall);
+}
+.directory__photo figcaption {
+  left: 50%;
+  top: 0;
+  bottom: auto;
+  display: flex;
+  align-items: center;
+  height: 34px;
+  padding: 0;
+  border-radius: 0;
+  background: none;
+  transform: translateX(-50%);
+  font-size: 0.72rem;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+}
+/* The ways in: ruled cells that fill with their colour. */
+.directory .directory__zones {
+  grid-template-columns: none;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 0;
+  margin-top: clamp(40px, 6vw, 80px);
+  border: var(--hair);
+  border-bottom: 0;
+}
+.directory .zone-band + .zone-band {
+  border-left: var(--hair);
+}
+.directory .zone-band__link {
+  min-height: clamp(150px, 14vw, 200px);
+  padding: 22px 22px 28px;
+  border: 0;
+  background: transparent;
+  transition:
+    background-color 0.25s,
+    color 0.25s;
+}
+.zone-band__label::before {
+  border-radius: 0;
+}
+.directory .zone-band__link:hover,
+.directory .zone-band__link:focus-visible {
+  background: var(--zone);
+  color: var(--on);
+}
+.directory .zone-band__link:hover .zone-band__label::before,
+.directory .zone-band__link:focus-visible .zone-band__label::before {
+  background: currentColor;
+}
+.directory .zone-band__link:hover :is(.zone-band__other, .zone-band__desc, .zone-band__arrow),
+.directory .zone-band__link:focus-visible :is(.zone-band__other, .zone-band__desc, .zone-band__arrow) {
+  color: inherit;
+}
+.zone-band__link {
+  border: var(--hair);
+}
+
+/* Inner pages: the title centred, like the opening view. */
+.page-sign__inner {
+  justify-items: center;
+  padding-bottom: 0;
+  border-bottom: 0;
+  text-align: center;
+}
+.page-sign__other::before {
+  border-radius: 0;
+}
+
+/* Section labels carry a small square. */
+.sign p {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  letter-spacing: 0.06em;
+}
+.sign p::before {
+  content: "";
+  width: 0.62em;
+  height: 0.62em;
+  flex: none;
+  background: var(--mark);
+}
+.tag {
+  border-color: var(--ink);
+}
+.member__photo,
+.pi__photo,
+.photo img {
+  border: var(--hair);
+}
+/* Numbers stand in ruled cells. */
+.stats {
+  gap: 0;
+  border-top: var(--hair);
+  border-left: var(--hair);
+}
+.stat {
+  padding: 20px 22px 24px;
+  border-top: 0;
+  box-shadow:
+    1px 0 0 var(--ink),
+    0 1px 0 var(--ink);
+}
+.stat__label::before,
+.join__list li::before,
+.milestone::before {
+  border-radius: 0;
+}
+
+@media (max-width: 1024px) {
+  .zones {
+    padding-block: 0;
+    border-left: 0;
+    border-top: var(--hair);
+  }
+}
+@media (max-width: 860px) {
+  .directory__photo {
+    aspect-ratio: 4 / 3;
+  }
+  .directory .directory__zones {
+    grid-auto-flow: row;
+  }
+  .directory .zone-band + .zone-band {
+    border-left: 0;
+    border-top: var(--hair);
+  }
+  .directory .zone-band__link {
+    min-height: 0;
+  }
+}

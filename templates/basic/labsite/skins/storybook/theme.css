@@ -1,0 +1,32 @@
+/* Theme tokens for the 繪本 (storybook) skin. Same variable names as every
+   skin, so a lab's colours can be carried across; fonts are loaded here. */
+@import url("https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&family=DM+Sans:wght@400;500;700&family=Baloo+2:wght@600;700;800&display=swap");
+
+/* Sky-tinted pages, navy ink, and grass green, sky blue, orange and pink
+   for the chapters. Sun yellow (--mark) is the current page, the stroke
+   under each heading and the focus ring. */
+:root {
+  --zone-research: #1f7a3d;
+  --zone-team: #1c6fd1;
+  --zone-publications: #c2410c;
+  --zone-join: #c2255c;
+  --on-zone: #ffffff;
+  --on-join: #ffffff;
+
+  /* Accent and keyboard focus. */
+  --mark: #ffd23f;
+
+  --ink: #1b2a4a;
+  --ink-soft: #4a5878;
+  --wall: #eaf6ff;
+  --plate: #ffffff;
+  --rule: #cfe2f2;
+
+  --font: "DM Sans", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif;
+  --font-display: "Baloo 2", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif;
+  /* How much the site moves: none, subtle or lively. Visitors who ask their
+     system for reduced motion always get none. */
+  --motion: lively;
+  --radius: 26px;
+  --max: 1200px;
+}

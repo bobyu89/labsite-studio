@@ -1,6 +1,8 @@
-// The nine newer skins share one stylesheet (base.css). The first five (人像,
-// 大字, 脈動, 留白, 林間) change only the home page's opening view; the next four
-// (夜色, 色塊, 側欄, 圓潤) also restyle the menu, the page titles and the parts.
+// The eighteen newer skins share one stylesheet (base.css). The first five
+// (人像, 大字, 脈動, 留白, 林間) change only the home page's opening view; the
+// next four (夜色, 色塊, 側欄, 圓潤) and the nine after them (框線, 方格, 拼貼,
+// 田野, 終端, 圖鑑, 破曉, 繪本, 朱紅) also restyle the menu, the page titles and
+// the parts.
 // Their site.css is put together here from tools/skins/base.css +
 // tools/skins/<id>.css + the motion block every skin carries (copied from the
 // template's own css/site.css), so a fix to a shared part is made once:
@@ -10,7 +12,7 @@ import { fileURLToPath } from "node:url";
 
 const SRC = new URL("./skins/", import.meta.url);
 const TEMPLATE = new URL("../templates/basic/", import.meta.url);
-export const BUILT_SKINS = ["portrait", "wordmark", "pulse", "airy", "grove", "night", "block", "rail", "bloom"];
+export const BUILT_SKINS = ["portrait", "wordmark", "pulse", "airy", "grove", "night", "block", "rail", "bloom", "frame", "bento", "mosaic", "field", "terminal", "almanac", "dawn", "storybook", "lacquer"];
 export const builtPath = (id) => fileURLToPath(new URL(`labsite/skins/${id}/site.css`, TEMPLATE));
 
 const read = (url) => fs.readFileSync(url, "utf8");

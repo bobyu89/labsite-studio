@@ -1,0 +1,30 @@
+/* Theme tokens for the 破曉 (dawn) skin. Same variable names as every
+   skin, so a lab's colours can be carried across; fonts are loaded here. */
+@import url("https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@300;400;500;700&family=Hanken+Grotesk:wght@300;400;500;600&display=swap");
+
+/* Pale paper and near-black ink; the zone colours are quiet and only tint
+   a line of type when it is pointed at. Amber (--mark) is the focus ring. */
+:root {
+  --zone-research: #0f5c66;
+  --zone-team: #3c4a8a;
+  --zone-publications: #6a5320;
+  --zone-join: #101314;
+  --on-zone: #ffffff;
+  --on-join: #ffffff;
+
+  /* Accent and keyboard focus. */
+  --mark: #c98a2b;
+
+  --ink: #101314;
+  --ink-soft: #5f6468;
+  --wall: #f4f2ee;
+  --plate: #ffffff;
+  --rule: #d9d6d0;
+
+  --font: "Hanken Grotesk", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif;
+  /* How much the site moves: none, subtle or lively. Visitors who ask their
+     system for reduced motion always get none. */
+  --motion: subtle;
+  --radius: 7px;
+  --max: 1200px;
+}

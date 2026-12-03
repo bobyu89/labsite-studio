@@ -1,0 +1,30 @@
+/* Theme tokens for the 方格 (bento) skin. Same variable names as every
+   skin, so a lab's colours can be carried across; fonts are loaded here. */
+@import url("https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap");
+
+/* Pale grey with white cards. The first tile on the home page is filled
+   with the research colour; yellow (--mark) is the focus ring. */
+:root {
+  --zone-research: #3550d4;
+  --zone-team: #0b7a5c;
+  --zone-publications: #a84a12;
+  --zone-join: #c2255c;
+  --on-zone: #ffffff;
+  --on-join: #ffffff;
+
+  /* Accent and keyboard focus. */
+  --mark: #ffd43b;
+
+  --ink: #17171a;
+  --ink-soft: #5d5d66;
+  --wall: #eeeef0;
+  --plate: #ffffff;
+  --rule: #dcdce1;
+
+  --font: "Plus Jakarta Sans", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif;
+  /* How much the site moves: none, subtle or lively. Visitors who ask their
+     system for reduced motion always get none. */
+  --motion: subtle;
+  --radius: 22px;
+  --max: 1200px;
+}

@@ -71,8 +71,8 @@ test("every skin carries the same motion block and a --motion token", () => {
   }
 });
 
-test("the five built skins are what tools/build-skins.js makes from their sources (npm run skins)", () => {
-  assert.deepEqual(BUILT_SKINS, ["portrait", "wordmark", "pulse", "airy", "grove", "night", "block", "rail", "bloom"]);
+test("the built skins are what tools/build-skins.js makes from their sources (npm run skins)", () => {
+  assert.deepEqual(BUILT_SKINS, ["portrait", "wordmark", "pulse", "airy", "grove", "night", "block", "rail", "bloom", "frame", "bento", "mosaic", "field", "terminal", "almanac", "dawn", "storybook", "lacquer"]);
   const listed = parseSkins(readFileSync(new URL("../templates/basic/labsite/skins.json", import.meta.url), "utf8")).skins.map((s) => s.id);
   for (const id of BUILT_SKINS) {
     assert.ok(listed.includes(id), id + " is listed");

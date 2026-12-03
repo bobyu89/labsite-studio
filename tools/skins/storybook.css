@@ -1,0 +1,338 @@
+/* 繪本 — the cover of a picture book. The photo fills the opening view in
+   full colour under a chunky white title with a dark outline; a frosted pill
+   floats at the top as the menu; and the ways in are numbered chapter cards
+   that climb onto the foot of the picture. Edges are scalloped, like hills. */
+html {
+  --h-weight: 800;
+  --h-track: -0.01em;
+  --soft: var(--radius);
+  --hill: 0 100% / 96px 48px repeat-x;
+  scroll-padding-top: 112px;
+}
+
+/* Header: a frosted pill that floats over the page. */
+.site-header {
+  top: 12px;
+  height: 0;
+  background: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  border-bottom: 0;
+}
+.masthead {
+  width: fit-content;
+  max-width: calc(100% - 2 * var(--gutter));
+  min-height: 56px;
+  padding: 4px 8px 4px 24px;
+  border-radius: var(--round);
+  background: color-mix(in srgb, var(--plate) 80%, transparent);
+  -webkit-backdrop-filter: blur(14px) saturate(1.4);
+  backdrop-filter: blur(14px) saturate(1.4);
+  box-shadow: 0 6px 0 color-mix(in srgb, var(--ink) 14%, transparent);
+}
+.zone-plate strong {
+  font-family: var(--display);
+  font-size: 1.02rem;
+  font-weight: 700;
+}
+.zone-plate:hover {
+  background: color-mix(in srgb, var(--zone) 14%, transparent);
+}
+.zone-plate[aria-current="page"] {
+  background: var(--mark);
+  color: var(--ink);
+}
+.lang {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--plate);
+}
+.lang:hover {
+  border-color: var(--zone-team);
+  background: var(--zone-team);
+  color: var(--on-zone);
+}
+/* Whatever opens a page leaves room for the floating pill. */
+body > section:first-of-type {
+  padding-top: clamp(132px, 14vw, 184px);
+}
+
+/* The opening view: the cover. */
+body > section.directory {
+  padding-block: 0 clamp(48px, 6vw, 88px);
+}
+.directory__head {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  min-height: clamp(520px, 82vh, 840px);
+  padding-block: 132px clamp(170px, 20vw, 250px);
+  text-align: center;
+}
+.directory__photo {
+  position: absolute;
+  inset: 0 calc(-1 * var(--edge));
+  z-index: -1;
+  border-radius: 0;
+  background: var(--zone-team);
+}
+.directory__photo img {
+  filter: saturate(1.15);
+}
+/* A row of hills in the page's colour along the foot of the picture. */
+.directory__photo::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 -1px;
+  height: 48px;
+  background: radial-gradient(circle at 50% 100%, var(--wall) 0 68%, transparent 70%) var(--hill);
+}
+.directory__photo figcaption {
+  display: none;
+}
+.directory__sign {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+  gap: 20px;
+}
+/* White letters with a dark outline read on any picture. */
+.directory__title {
+  font-size: clamp(2.8rem, 1.4rem + 5.4vw, 6.4rem);
+  font-weight: 800;
+  line-height: 1.08;
+  color: #ffffff;
+  text-transform: uppercase;
+  overflow-wrap: break-word;
+  text-shadow:
+    0.05em 0 0 var(--ink),
+    -0.05em 0 0 var(--ink),
+    0 0.05em 0 var(--ink),
+    0 -0.05em 0 var(--ink),
+    0.036em 0.036em 0 var(--ink),
+    -0.036em 0.036em 0 var(--ink),
+    0.036em -0.036em 0 var(--ink),
+    -0.036em -0.036em 0 var(--ink),
+    0 0.13em 0 var(--ink);
+}
+.directory__other,
+.page-sign__other {
+  order: -1;
+  padding: 4px 18px;
+  border-radius: var(--round);
+  background: var(--mark);
+  font-family: var(--display);
+  font-size: 0.9rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--ink);
+}
+.directory__lede {
+  max-width: 30em;
+  padding: 10px 22px;
+  border-radius: var(--soft);
+  background: color-mix(in srgb, var(--plate) 90%, transparent);
+  font-weight: 500;
+  color: var(--ink);
+}
+/* The chapters: numbered cards that climb onto the picture. */
+.directory .directory__zones {
+  position: relative;
+  z-index: 1;
+  grid-template-columns: none;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 16px;
+  margin-top: calc(-1 * clamp(104px, 12vw, 156px));
+  counter-reset: chapter;
+}
+.directory .zone-band {
+  counter-increment: chapter;
+}
+.directory .zone-band__link {
+  overflow: hidden;
+  padding: 106px 20px 24px;
+  border: 0;
+  border-radius: var(--soft);
+  box-shadow: 0 8px 0 color-mix(in srgb, var(--ink) 16%, transparent);
+  transition: transform 0.35s var(--ease);
+}
+.directory .zone-band__link::before {
+  content: counter(chapter);
+  position: absolute;
+  inset: 0 0 auto;
+  display: flex;
+  align-items: flex-end;
+  height: 88px;
+  padding: 0 20px 4px;
+  background:
+    radial-gradient(circle at 86% 118%, color-mix(in srgb, var(--on) 30%, transparent) 0 44%, transparent 45%),
+    var(--zone);
+  color: var(--on);
+  font-family: var(--display);
+  font-size: 3.2rem;
+  font-weight: 800;
+  line-height: 1;
+}
+.directory .zone-band__label {
+  font-size: 1.3rem;
+  font-weight: 800;
+}
+.directory .zone-band__label::before {
+  display: none;
+}
+.directory .zone-band__arrow {
+  width: 34px;
+  height: 34px;
+  padding: 8px;
+  border-radius: 50%;
+  background: var(--mark);
+}
+.directory .zone-band__link:hover,
+.directory .zone-band__link:focus-visible {
+  transform: translateY(-6px);
+}
+@media (prefers-reduced-motion: reduce) {
+  .directory .zone-band__link:hover,
+  .directory .zone-band__link:focus-visible {
+    transform: none;
+  }
+}
+
+/* Inner pages open on a field of their colour with a scalloped foot. */
+.page-sign {
+  position: relative;
+  background: var(--zone);
+  color: var(--on);
+}
+body > section.page-sign {
+  padding-bottom: clamp(84px, 10vw, 124px);
+}
+.page-sign::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 -1px;
+  height: 48px;
+  background: radial-gradient(circle at 50% 100%, var(--wall) 0 68%, transparent 70%) var(--hill);
+}
+.page-sign + section {
+  background: var(--wall);
+}
+.page-sign__inner {
+  justify-items: center;
+  padding-bottom: 0;
+  border-bottom: 0;
+  text-align: center;
+}
+.page-sign__title {
+  font-weight: 800;
+  text-shadow: 0 0.08em 0 color-mix(in srgb, var(--ink) 38%, transparent);
+}
+.page-sign__other::before {
+  display: none;
+}
+.page-sign__lede {
+  color: inherit;
+}
+
+/* Headings sit on a short yellow stroke; everything has a soft, solid shadow. */
+.sign h2::after {
+  content: "";
+  display: block;
+  width: 64px;
+  height: 10px;
+  margin-top: 12px;
+  border-radius: var(--round);
+  background: var(--mark);
+}
+.join .sign h2::after {
+  background: currentColor;
+}
+[data-page="contact"] .join .sign h2::after {
+  background: var(--mark);
+}
+.sign p {
+  font-family: var(--display);
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+.btn {
+  font-family: var(--display);
+  font-weight: 700;
+  box-shadow: 0 5px 0 color-mix(in srgb, var(--ink) 28%, transparent);
+}
+.tag {
+  border: 0;
+  background: color-mix(in srgb, var(--zone-team) 13%, var(--plate));
+  font-weight: 700;
+}
+.zone-band__link {
+  border: 0;
+  box-shadow: 0 6px 0 color-mix(in srgb, var(--ink) 14%, transparent);
+}
+.member__photo,
+.photo img {
+  border: 6px solid var(--plate);
+  box-shadow: 0 8px 0 color-mix(in srgb, var(--zone-team) 32%, transparent);
+}
+.pi__photo {
+  box-shadow: 0 10px 0 color-mix(in srgb, var(--zone-team) 32%, transparent);
+}
+.stats {
+  gap: 20px 16px;
+}
+.stat {
+  padding: 22px 24px;
+  border-top: 0;
+  border-radius: var(--soft);
+  background: var(--plate);
+  box-shadow: 0 6px 0 color-mix(in srgb, var(--zone) 38%, transparent);
+}
+.stat__value {
+  font-weight: 800;
+  color: var(--zone);
+}
+.stat__label::before {
+  display: none;
+}
+.milestone::before {
+  border-width: 3px;
+  background: var(--mark);
+}
+/* The footer rises as a row of hills, too. */
+.site-footer {
+  position: relative;
+  margin-top: 47px;
+}
+.site-footer::before {
+  content: "";
+  position: absolute;
+  inset: -47px 0 auto;
+  height: 48px;
+  background: radial-gradient(circle at 50% 100%, var(--ink) 0 68%, transparent 70%) var(--hill);
+}
+
+@media (max-width: 1024px) {
+  .masthead {
+    width: auto;
+    padding: 4px 16px 0;
+    overflow: hidden;
+    border-radius: var(--radius);
+  }
+  .zones {
+    margin: 0;
+    padding: 4px 0 8px;
+  }
+}
+@media (max-width: 860px) {
+  .directory__head {
+    min-height: clamp(460px, 120vw, 620px);
+    padding-bottom: 150px;
+  }
+  .directory .directory__zones {
+    grid-auto-flow: row;
+    margin-top: -96px;
+  }
+}

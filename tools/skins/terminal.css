@@ -1,0 +1,312 @@
+/* 終端 — a terminal window. Flat black, one typewriter face, labels in square
+   brackets and dashed rules: the photo is a grey thumbnail on the left with a
+   comment for a caption, and the ways in are rows of a listing on the right.
+   Nothing glows and nothing is rounded. */
+html {
+  color-scheme: dark;
+  --h-weight: 500;
+  --h-track: -0.02em;
+  --round: 0px;
+}
+/* On the home page the "zone" is the light ink, so what sits on it is dark. */
+body {
+  --on: var(--wall);
+}
+
+/* Header: a prompt and a row of bracketed commands. */
+.site-header {
+  background: var(--wall);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  border-bottom: 1px solid var(--rule);
+}
+.masthead__name strong::before {
+  content: "> ";
+  color: var(--mark);
+}
+.zones {
+  gap: 0;
+}
+.zone-plate {
+  padding-inline: 8px;
+  color: var(--ink-soft);
+}
+.zone-plate::before {
+  content: "[";
+}
+.zone-plate::after {
+  content: "]";
+}
+.zone-plate strong {
+  padding-inline: 5px;
+  font-size: 0.9rem;
+}
+.zone-plate:hover {
+  background: none;
+  color: var(--ink);
+}
+.zone-plate[aria-current="page"] {
+  background: none;
+  color: var(--zone);
+}
+.lang {
+  border: 1px solid var(--rule);
+}
+
+/* The opening view: thumbnail on the left, the listing on the right. */
+.directory > .wrap {
+  display: grid;
+  grid-template-columns: minmax(0, 4fr) minmax(0, 8fr);
+  gap: clamp(28px, 4vw, 56px) clamp(24px, 5vw, 72px);
+  align-items: start;
+}
+.directory__head {
+  display: contents;
+}
+.directory__photo {
+  grid-column: 1;
+  grid-row: 1 / span 2;
+  overflow: visible;
+  border-radius: 0;
+  background: none;
+}
+.directory__photo img {
+  height: auto;
+  aspect-ratio: 4 / 5;
+  border: 1px solid var(--rule);
+  filter: grayscale(1) contrast(1.1);
+}
+.directory__photo figcaption {
+  position: static;
+  margin-top: 10px;
+  padding: 0;
+  border-radius: 0;
+  background: none;
+}
+.directory__photo figcaption::before {
+  content: "// ";
+  color: var(--mark);
+}
+.directory__sign {
+  grid-column: 2;
+  grid-row: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+.directory__title {
+  font-size: clamp(2rem, 1.3rem + 2.6vw, 3.6rem);
+  line-height: 1.14;
+  overflow-wrap: break-word;
+}
+/* A block cursor waits after the name. */
+.directory__title::after {
+  content: "";
+  display: inline-block;
+  width: 0.5em;
+  height: 0.9em;
+  margin-left: 0.18em;
+  vertical-align: -0.08em;
+  background: var(--mark);
+}
+.directory__other {
+  order: -1;
+  color: var(--mark);
+}
+.directory__other::before,
+.page-sign__other::before,
+.directory .zone-band__other::before {
+  content: "[";
+}
+.directory__other::after,
+.page-sign__other::after,
+.directory .zone-band__other::after {
+  content: "]";
+}
+.directory__lede {
+  max-width: 38em;
+}
+.directory .directory__zones {
+  grid-column: 2;
+  grid-row: 2;
+  display: block;
+  border-top: 1px dashed var(--rule);
+}
+.directory .zone-band__link {
+  grid-template-columns: 10rem minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 2px 20px;
+  padding: 16px 8px;
+  border: 0;
+  border-bottom: 1px dashed var(--rule);
+  background: none;
+  transition: background-color 0.2s;
+}
+.directory .zone-band__other {
+  grid-column: 1;
+  grid-row: 1 / span 2;
+  font-size: 0.78rem;
+  color: var(--zone);
+}
+.directory .zone-band__label {
+  grid-column: 2;
+  grid-row: 1;
+  font-weight: 500;
+}
+.directory .zone-band__label::before {
+  display: none;
+}
+.directory .zone-band__desc {
+  grid-column: 2;
+  grid-row: 2;
+  margin: 0;
+}
+.directory .zone-band__arrow {
+  grid-column: 3;
+  grid-row: 1 / span 2;
+  align-self: center;
+  color: var(--zone);
+}
+.directory .zone-band__link:hover,
+.directory .zone-band__link:focus-visible {
+  background: var(--plate);
+}
+
+/* Inner pages. */
+.page-sign__inner {
+  border-bottom: 1px dashed var(--rule);
+}
+.page-sign__other {
+  gap: 0;
+  color: var(--zone);
+}
+.page-sign__other::before {
+  width: auto;
+  height: auto;
+  border-radius: 0;
+  background: none;
+}
+.sign h2::before {
+  content: "# ";
+  color: var(--ink-soft);
+}
+.sign p {
+  color: var(--mark);
+}
+[data-zone] .sign p {
+  color: var(--zone);
+}
+.area-list,
+.pub-list,
+.news-list,
+.contact-list,
+.alumni-list {
+  border-top-color: var(--rule);
+}
+.area,
+.pub,
+.news-item,
+.contact-item,
+.alumnus,
+.pi__list li {
+  border-bottom-style: dashed;
+}
+.project-table th,
+.pi__col h3 {
+  border-bottom-color: var(--rule);
+}
+.tag {
+  border-style: dashed;
+  background: none;
+}
+.member__photo,
+.pi__photo,
+.photo img {
+  border: 1px solid var(--rule);
+}
+.zone-band__label::before,
+.stat__label::before,
+.join__list li::before {
+  border-radius: 0;
+}
+.stat {
+  border-top: 1px dashed var(--rule);
+}
+.stat__value {
+  color: var(--zone);
+}
+.milestone::before {
+  border-radius: 0;
+  background: var(--wall);
+}
+/* The invitation: a panel between two lines of its colour. */
+.join {
+  border-block: 1px solid var(--zone-join);
+  background: var(--plate);
+  color: var(--ink);
+}
+.join .sign p {
+  color: var(--zone-join);
+}
+.join .btn {
+  border-color: var(--zone-join);
+  background: transparent;
+  color: var(--zone-join);
+}
+.join .btn:hover {
+  background: var(--zone-join);
+  color: var(--on-join);
+}
+[data-page="contact"] .join {
+  border-block-color: var(--rule);
+}
+.site-footer {
+  border-top: 1px solid var(--rule);
+  background: var(--wall);
+  color: var(--ink-soft);
+}
+.foot__name,
+.foot__list a {
+  color: var(--ink);
+}
+.foot__other,
+.foot__small {
+  color: var(--ink-soft);
+}
+.foot__small {
+  border-top-color: var(--rule);
+}
+
+@media (max-width: 860px) {
+  .directory > .wrap {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .directory__sign,
+  .directory__photo,
+  .directory .directory__zones {
+    grid-column: 1;
+    grid-row: auto;
+  }
+  .directory__photo img {
+    aspect-ratio: 16 / 10;
+  }
+  .directory .zone-band__link {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .directory .zone-band__other {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .directory .zone-band__label {
+    grid-column: 1;
+    grid-row: 2;
+  }
+  .directory .zone-band__desc {
+    grid-column: 1;
+    grid-row: 3;
+  }
+  .directory .zone-band__arrow {
+    grid-column: 2;
+    grid-row: 1 / span 3;
+  }
+}

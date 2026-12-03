@@ -1,0 +1,32 @@
+/* Theme tokens for the 框線 (frame) skin. Same variable names as every
+   skin, so a lab's colours can be carried across; fonts are loaded here. */
+@import url("https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&family=Inter+Tight:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap");
+
+/* Warm drafting paper and black hairlines. The zone colours only fill a
+   cell when it is pointed at; orange (--mark) is the small square beside each
+   label and the focus ring. */
+:root {
+  --zone-research: #a63d14;
+  --zone-team: #1d56a5;
+  --zone-publications: #456019;
+  --zone-join: #5b2c83;
+  --on-zone: #ffffff;
+  --on-join: #ffffff;
+
+  /* Accent and keyboard focus. */
+  --mark: #e8552b;
+
+  --ink: #141414;
+  --ink-soft: #5c5a55;
+  --wall: #f3f0e8;
+  --plate: #fbf9f4;
+  --rule: #cfcabd;
+
+  --font: "Inter Tight", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif;
+  --font-label: "JetBrains Mono", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", monospace;
+  /* How much the site moves: none, subtle or lively. Visitors who ask their
+     system for reduced motion always get none. */
+  --motion: subtle;
+  --radius: 0px;
+  --max: 1200px;
+}

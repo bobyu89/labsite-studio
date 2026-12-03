@@ -1,0 +1,297 @@
+/* 破曉 — the photo fills the opening view in the dark, with the name centred
+   in thin type, and its foot dissolves into pale paper. The menu is a small
+   dark bar floating at the top of every page. Below, the ways in are large
+   lines of type between hairlines: the name in black, what it is in grey. */
+html {
+  --h-weight: 500;
+  --h-track: -0.03em;
+  --round: var(--radius);
+  scroll-padding-top: 112px;
+}
+
+/* Header: a small glass bar that floats over whatever is beneath it. */
+.site-header {
+  top: 12px;
+  height: 0;
+  background: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  border-bottom: 0;
+}
+.masthead {
+  width: fit-content;
+  max-width: calc(100% - 2 * var(--gutter));
+  min-height: 52px;
+  padding: 4px 8px 4px 20px;
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--ink) 68%, transparent);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+  color: var(--plate);
+}
+.masthead__name strong {
+  font-size: 1rem;
+  font-weight: 600;
+}
+.masthead__name span {
+  color: color-mix(in srgb, var(--plate) 74%, var(--ink));
+}
+.zone-plate {
+  border-radius: calc(var(--radius) - 2px);
+}
+.zone-plate strong {
+  font-size: 0.8rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+.zone-plate:hover {
+  background: color-mix(in srgb, var(--plate) 16%, transparent);
+}
+.zone-plate[aria-current="page"] {
+  background: var(--plate);
+  color: var(--ink);
+}
+.lang {
+  border: 1px solid color-mix(in srgb, var(--plate) 55%, transparent);
+  border-radius: calc(var(--radius) - 2px);
+}
+.lang:hover {
+  background: var(--plate);
+  color: var(--ink);
+}
+/* Whatever opens a page leaves room for the floating bar. */
+body > section:first-of-type {
+  padding-top: clamp(132px, 14vw, 184px);
+}
+
+/* The opening view: the photo in the dark, fading to paper at its foot. */
+body > section.directory {
+  padding-block: 0;
+}
+.directory__head {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  min-height: clamp(520px, 84vh, 860px);
+  padding-block: 140px clamp(160px, 21vw, 280px);
+  color: #ffffff;
+  text-align: center;
+}
+.directory__photo {
+  position: absolute;
+  inset: 0 calc(-1 * var(--edge));
+  z-index: -1;
+  border-radius: 0;
+  background: var(--ink);
+}
+.directory__photo::before,
+.directory__photo::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+.directory__photo::before {
+  background: color-mix(in srgb, var(--ink) 52%, transparent);
+}
+.directory__photo::after {
+  top: auto;
+  height: 40%;
+  background: linear-gradient(to top, var(--wall) 4%, color-mix(in srgb, var(--wall) 62%, transparent) 42%, transparent);
+}
+.directory__photo figcaption {
+  display: none;
+}
+.directory__sign {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+  gap: 22px;
+}
+.directory__title {
+  font-size: clamp(2.2rem, 1.3rem + 3.4vw, 4.4rem);
+  line-height: 1.12;
+  overflow-wrap: break-word;
+  text-shadow: 0 1px 30px color-mix(in srgb, var(--ink) 55%, transparent);
+}
+/* The other language, under a small ring. */
+.directory__other {
+  order: -1;
+  display: grid;
+  justify-items: center;
+  gap: 16px;
+  font-size: 0.78rem;
+  letter-spacing: 0.22em;
+  color: inherit;
+}
+.directory__other::before {
+  content: "";
+  width: 22px;
+  height: 22px;
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 5px transparent, inset 0 0 0 9px currentColor;
+}
+.directory__lede {
+  max-width: 30em;
+  font-size: 1.1rem;
+  color: inherit;
+  text-shadow: 0 1px 24px color-mix(in srgb, var(--ink) 55%, transparent);
+}
+/* The ways in: large lines of type between hairlines. */
+.directory .directory__zones {
+  display: block;
+  padding-bottom: clamp(56px, 8vw, 104px);
+  counter-reset: entry;
+}
+.directory .zone-band {
+  counter-increment: entry;
+}
+.directory .zone-band__link {
+  grid-template-columns: 4.5rem minmax(0, 5fr) minmax(0, 7fr) auto;
+  align-items: baseline;
+  gap: 4px 24px;
+  padding: clamp(20px, 2.6vw, 34px) 0;
+  border: 0;
+  border-top: 1px solid var(--rule);
+  border-radius: 0;
+  background: none;
+  transition: border-color 0.3s;
+}
+.directory .zone-band:last-child .zone-band__link {
+  border-bottom: 1px solid var(--rule);
+}
+.directory .zone-band__link::before {
+  content: counter(entry, decimal-leading-zero);
+  grid-column: 1;
+  grid-row: 1;
+  font-size: 0.8rem;
+  letter-spacing: 0.14em;
+  color: var(--ink-soft);
+}
+.directory .zone-band__label {
+  grid-column: 2;
+  grid-row: 1;
+  font-size: clamp(1.5rem, 1.1rem + 1.6vw, 2.5rem);
+  font-weight: 500;
+  letter-spacing: -0.03em;
+  line-height: 1.15;
+  transition: color 0.3s;
+}
+.directory .zone-band__label::before {
+  display: none;
+}
+.directory .zone-band__other {
+  grid-column: 2;
+  grid-row: 2;
+}
+.directory .zone-band__desc {
+  grid-column: 3;
+  grid-row: 1 / span 2;
+  margin: 0;
+  font-size: clamp(1.15rem, 0.95rem + 0.9vw, 1.7rem);
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  line-height: 1.3;
+}
+.directory .zone-band__arrow {
+  grid-column: 4;
+  grid-row: 1;
+  align-self: center;
+  color: var(--zone);
+}
+.directory .zone-band__link:hover,
+.directory .zone-band__link:focus-visible {
+  border-top-color: var(--ink);
+}
+.directory .zone-band__link:hover .zone-band__label,
+.directory .zone-band__link:focus-visible .zone-band__label {
+  color: var(--zone);
+}
+
+/* Inner pages: thin type and hairlines. */
+.page-sign__inner {
+  gap: 14px;
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+.page-sign__other::before {
+  width: 28px;
+  height: 1px;
+  border-radius: 0;
+  background: currentColor;
+}
+.page-sign__lede {
+  max-width: 26em;
+  font-size: clamp(1.25rem, 1rem + 1vw, 1.75rem);
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  line-height: 1.3;
+}
+.sign {
+  padding-top: 22px;
+  border-top: 1px solid var(--rule);
+}
+.join .sign {
+  border-top-color: color-mix(in srgb, currentColor 35%, transparent);
+}
+.statement__lead,
+.join__lead {
+  letter-spacing: -0.02em;
+}
+.area-list,
+.pub-list,
+.news-list,
+.contact-list,
+.alumni-list {
+  border-top-color: var(--rule);
+}
+.pi__col h3,
+.project-table th {
+  border-bottom-color: var(--rule);
+}
+.btn {
+  min-height: 46px;
+  border-width: 1px;
+  font-size: 0.78rem;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+.stat {
+  border-top-color: var(--rule);
+}
+.stat__value {
+  font-weight: 300;
+}
+.stat__label::before {
+  display: none;
+}
+
+@media (max-width: 1024px) {
+  .masthead {
+    width: auto;
+    padding: 4px 14px 0;
+    overflow: hidden;
+  }
+  .zones {
+    margin: 0;
+    padding: 4px 0 8px;
+  }
+}
+@media (max-width: 860px) {
+  .directory__head {
+    min-height: clamp(460px, 120vw, 620px);
+  }
+  .directory .zone-band__link {
+    grid-template-columns: 2.6rem minmax(0, 1fr) auto;
+  }
+  .directory .zone-band__desc {
+    grid-column: 2 / -1;
+    grid-row: 3;
+    margin-top: 8px;
+  }
+  .directory .zone-band__arrow {
+    grid-column: 3;
+  }
+}
