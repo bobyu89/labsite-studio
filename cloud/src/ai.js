@@ -388,6 +388,17 @@ When you write text for the site: match the tone and form of what is already the
 
 Keep the reply short: one or two sentences that say what you are proposing or answer the question. The cards show the details, so do not repeat the new text in the reply.`;
 
+// 遠端修改 (remote.js): the same assistant, asked from a chat message. Added
+// to ASSIST_SYSTEM for those requests; it replaces what that prompt says
+// about cards and the 套用 button.
+const ASSIST_REMOTE = `This request did not come from the editor. The teacher sent it as a chat message from a phone (LINE) and cannot see the editor, its panels or any 套用 button, so what is said above about cards and buttons does not apply to this request. Instead, the changes you return are saved to the site's draft straight away; the teacher then receives a list of what changed with a preview link, and nothing is public until they reply 發布 (replying 還原 undoes it). So write the reply as what was done to the draft ("已經把…改成…"), not as a proposal, and do not mention 套用.
+
+Nobody looks at a change before it is saved, so be stricter than usual: change only what the message clearly asks for. When the request is ambiguous or a needed fact is missing, change nothing and ask one short question.
+
+From a chat message you can change text, add a news item, change a site-wide value, add a publication and add an entry to a list. You cannot add a new block or change the look: for those, and for photos, layout, deleting or moving things, say that it has to be done in the editor on a computer, and propose no change.
+
+The context holds one page (page.title) and its other-language counterpart. If what the teacher wants changed is not there, do not guess: ask them to send the message again starting with the page's name and a colon (for example 「研究：把第一段改短」), using a page name from the pages the context lists.`;
+
 export const clip = (value, max) => String(value ?? "").replace(/\u0000/g, "").trim().slice(0, max);
 
 // 設計規範 (src/site/design.js) and the lab's own profile, appended to a
@@ -455,9 +466,9 @@ const jsonPart = (text) => {
 };
 
 // onText: called with each new piece of the answer as Claude writes it (邊寫邊顯示).
-export async function aiAssist(env, { message, history = [], context, command, model }, fetchImpl, key, now = Date.now(), lab = "", choice = null, keys = null, onText = null) {
+export async function aiAssist(env, { message, history = [], context, command, model, remote = false }, fetchImpl, key, now = Date.now(), lab = "", choice = null, keys = null, onText = null) {
   if (!key) throw new RepoError(503, "AI 助手尚未設定（管理者需要在「平台設定」放入 API 金鑰）。");
-  const cmd = command ? commandById(String(command)) : null;
+  const cmd = command && !remote ? commandById(String(command)) : null;
   if (command && (!cmd || cmd.local)) throw new RepoError(400, "沒有這個指令。");
   const extra = clip(message, 4000);
   const ask = cmd ? `【${cmd.name}】${cmd.ask}${extra ? "\n老師補充：" + extra : ""}` : extra;
@@ -473,7 +484,7 @@ export async function aiAssist(env, { message, history = [], context, command, m
   const models = choice || cleanModelChoice(null);
   const used = choice ? pickModel(model, choice, { command: cmd?.id, message: extra }) : DEFAULT_MODEL;
   const spec = modelCatalog(models)[used] || modelCatalog(models)[DEFAULT_MODEL];
-  const system = withDesign(ASSIST_SYSTEM, { domains: cmd ? cmd.domains : null, register: registerOf(context?.page?.path), lab, antiPatterns: true });
+  const system = withDesign(remote ? ASSIST_SYSTEM + "\n\n" + ASSIST_REMOTE : ASSIST_SYSTEM, { domains: cmd ? cmd.domains : null, register: registerOf(context?.page?.path), lab, antiPatterns: true });
   const messages = [
     ...turns,
     { role: "user", content: `<site_context>\n${site}\n</site_context>\n\n今天是 ${taipeiDate(now)}（台灣時間）。\n\n老師說：${ask}` },
@@ -525,6 +536,7 @@ export async function aiAssist(env, { message, history = [], context, command, m
     .map(cleanChange)
     .filter(Boolean)
     .filter((c) => (allowed ? allowed.has(c.type) : c.type !== "set_theme"))
+    .filter((c) => !remote || c.type !== "add_section")
     .slice(0, 12);
   const reply = clip(data?.reply, 2000);
   if (!reply && !changes.length) throw new RepoError(502, "助手沒有回應，請再試一次。");
