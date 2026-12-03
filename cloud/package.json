@@ -15,7 +15,8 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.132.0",
-    "hono": "^4.9.0"
+    "hono": "^4.9.0",
+    "linkedom": "0.18.13"
   },
   "devDependencies": {
     "wrangler": "^4.145.0"

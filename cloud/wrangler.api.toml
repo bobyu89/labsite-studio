@@ -65,6 +65,9 @@ crons = ["17 * * * *", "*/10 * * * *"]
 ADMIN_EMAILS = "bobyu89@gmail.com"
 # Public address of a site; {slug} is replaced. Matches wrangler.sites.toml.
 SITE_URL_TEMPLATE = "https://labsite-sites.shiftguard-navicare.workers.dev/{slug}/"
+# Where this editor is served, for the sign-in links the lab platform asks for
+# (src/entry.js /login). The same value as STUDIO_URL in wrangler.sites.toml.
+STUDIO_URL = "https://labsite-studio-cloud.shiftguard-navicare.workers.dev"
 # Optional Cloudflare Access: team domain (xxx.cloudflareaccess.com) and the
 # application's AUD tag. Empty = sign in with one-time invite links only
 # (`npm --prefix cloud run invite -- <email>` for the first admin).

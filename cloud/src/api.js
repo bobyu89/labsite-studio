@@ -34,8 +34,10 @@ import { checkLinks } from "./links.js";
 import { setSchedule, cancelSchedule, runSchedules } from "./schedule.js";
 import { templateFiles, personalize, applySkin } from "./templates.js";
 import { buildWizardSite } from "../../src/site/wizard.js";
-import { cleanProfile, profileText } from "../../src/site/labProfile.js";
-import { packById } from "../../src/site/stylePacks.js";
+import { cleanProfile } from "../../src/site/labProfile.js";
+import { labProfile, labText } from "./lab.js";
+import { remoteEdit, remoteUndo, remotePublish } from "./remote.js";
+import { createRemote } from "./entry.js";
 import { enc as utf8enc, dec as utf8dec } from "./bytes.js";
 import { adminOverview } from "./overview.js";
 import { crawlSite } from "./webText.js";
@@ -706,19 +708,7 @@ export function createApp({ fetchImpl = (...a) => fetch(...a) } = {}) {
     return c.json({ commit: commitView(result.commit, fresh), changed: result.changed, noop: result.noop, site: siteView(c.env, fresh) });
   });
 
-  // 研究室檔案 (labProfile.js): the lab in its own words, read by every AI request.
-  const labProfile = async (env, siteId) => {
-    const raw = (await getSettings(env, ["lab:" + siteId]))["lab:" + siteId];
-    try {
-      return cleanProfile(JSON.parse(raw || "{}"));
-    } catch {
-      return {};
-    }
-  };
-  const labText = async (env, site) => {
-    const profile = await labProfile(env, site.id);
-    return profileText(profile, { name: site.name, packName: packById(profile.pack)?.name });
-  };
+  // 研究室檔案 (lab.js): the lab in its own words, read by every AI request.
   app.get("/api/sites/:id/lab", async (c) => c.json({ profile: await labProfile(c.env, c.get("site").id) }));
   app.put("/api/sites/:id/lab", async (c) => {
     if (c.get("role") !== "editor") throw new RepoError(403, "只有老師可以改研究室檔案。");
@@ -781,6 +771,24 @@ export function createApp({ fetchImpl = (...a) => fetch(...a) } = {}) {
     })();
     later(c, work);
     return new Response(readable, { headers: { "Content-Type": "application/x-ndjson; charset=utf-8", "Cache-Control": "no-store", "X-Accel-Buffering": "no" } });
+  });
+
+  // 用訊息修改 (remote.js): one sentence in, the draft changed, a preview link
+  // back; then 還原 or 發布. The lab platform's LINE bot reaches the same
+  // functions through a service binding (entry.js); these routes are the same
+  // thing for a signed-in teacher.
+  app.post("/api/sites/:id/remote/edit", async (c) => {
+    const body = await c.req.json().catch(() => ({}));
+    return c.json(await remoteEdit(c.env, c.get("site"), { email: c.get("user").email, message: body.message, page: body.page }, { fetchImpl }));
+  });
+  app.post("/api/sites/:id/remote/undo", async (c) => c.json(await remoteUndo(c.env, c.get("site"), { email: c.get("user").email })));
+  app.post("/api/sites/:id/remote/publish", async (c) => {
+    const { later: work, ...result } = await remotePublish(c.env, c.get("site"), { email: c.get("user").email }, { backup: (id) => backupToGitHub(c.env, id, fetchImpl) });
+    if (work) {
+      const inline = later(c, work);
+      if (inline) await inline;
+    }
+    return c.json(result);
   });
 
   // 請老師發布: someone who may not publish asks the site's teachers to look
@@ -1219,6 +1227,9 @@ export function createApp({ fetchImpl = (...a) => fetch(...a) } = {}) {
 const app = createApp();
 // The Durable Object class the AI_RELAY binding names (wrangler.api.toml).
 export { AiRelay };
+// 研究室平台的入口 (entry.js): a named entrypoint other Workers of this
+// account bind to (service binding, entrypoint "remote"). Never public.
+export const remote = createRemote();
 
 export default {
   fetch: (request, env, ctx) => app.fetch(request, env, ctx),
