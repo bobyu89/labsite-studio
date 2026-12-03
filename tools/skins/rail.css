@@ -1,0 +1,268 @@
+/* 側欄 — the menu is a dark column that stays on the left of a wide screen,
+   with both languages on every entry, like the spine of a binder. The home
+   page lists the ways in as numbered rows, the way a table of contents does. */
+html {
+  --h-weight: 800;
+  --h-track: -0.03em;
+  --rail: 272px;
+}
+
+/* The menu, dark, in both layouts. */
+.site-header {
+  background: var(--ink);
+  color: var(--plate);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  border-bottom: 0;
+}
+.masthead__name span {
+  color: color-mix(in srgb, var(--plate) 72%, var(--ink));
+}
+.zone-plate:hover {
+  background: color-mix(in srgb, var(--plate) 14%, transparent);
+}
+.zone-plate[aria-current="page"] {
+  background: var(--plate);
+  color: var(--ink);
+}
+.zone-plate[aria-current="page"] strong {
+  font-weight: 700;
+}
+.lang {
+  border-color: color-mix(in srgb, var(--plate) 70%, transparent);
+}
+.lang:hover {
+  background: var(--plate);
+  color: var(--ink);
+}
+
+/* Wide screens: the header becomes the left column. */
+@media (min-width: 1080px) {
+  body {
+    padding-left: var(--rail);
+  }
+  .site-header {
+    position: fixed;
+    inset: 0 auto 0 0;
+    width: var(--rail);
+    overflow-y: auto;
+  }
+  .masthead {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 28px;
+    width: auto;
+    min-height: 100%;
+    margin: 0;
+    padding: 36px 20px 24px;
+  }
+  .masthead__name {
+    gap: 6px;
+    padding: 0 12px 24px;
+    border-bottom: 1px solid color-mix(in srgb, var(--plate) 22%, transparent);
+  }
+  .masthead__name strong {
+    font-size: 1.5rem;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+  }
+  .masthead__name span {
+    font-size: 0.8rem;
+  }
+  .zones {
+    flex-direction: column;
+    gap: 4px;
+    margin-left: 0;
+    overflow: visible;
+  }
+  .zone-plate {
+    flex-direction: column;
+    align-items: flex-start;
+    min-width: 0;
+    padding: 10px 12px 10px 30px;
+    border-radius: var(--radius);
+  }
+  .zone-plate strong {
+    font-size: 1.05rem;
+    font-weight: 600;
+  }
+  .zone-plate span {
+    display: block;
+    font-size: 0.72rem;
+    font-weight: 600;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    opacity: 0.72;
+  }
+  /* A tab of the page's colour marks each entry. */
+  .zone-plate::before {
+    content: "";
+    position: absolute;
+    left: 12px;
+    top: 14px;
+    bottom: 14px;
+    width: 6px;
+    border-radius: 3px;
+    background: var(--plate);
+    opacity: 0.35;
+  }
+  .zone-plate[aria-current="page"]::before {
+    background: var(--zone);
+    opacity: 1;
+  }
+  .lang {
+    align-self: flex-start;
+    margin: auto 12px 0;
+  }
+  html {
+    scroll-padding-top: 24px;
+  }
+}
+
+/* The opening view: name and photo side by side, then the contents list. */
+.directory__head {
+  display: grid;
+  grid-template-columns: minmax(0, 6fr) minmax(0, 5fr);
+  gap: clamp(24px, 4vw, 56px);
+  align-items: end;
+}
+.directory__sign {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
+  padding-bottom: 8px;
+}
+.directory__title {
+  font-size: clamp(2.4rem, 1.5rem + 3vw, 4.25rem);
+  line-height: 1.08;
+  overflow-wrap: break-word;
+}
+.directory__other {
+  order: -1;
+  color: var(--zone-research);
+}
+.directory__photo {
+  aspect-ratio: 5 / 4;
+  border-radius: calc(var(--radius) * 2);
+}
+.directory .directory__zones {
+  display: block;
+  margin-top: clamp(32px, 5vw, 64px);
+  border-top: 2px solid var(--ink);
+  counter-reset: entry;
+}
+.directory .zone-band {
+  counter-increment: entry;
+}
+.directory .zone-band__link {
+  grid-template-columns: 4.5rem minmax(0, 5fr) minmax(0, 6fr) auto;
+  align-items: center;
+  gap: 2px 24px;
+  padding: 20px 12px;
+  border: 0;
+  border-bottom: 1px solid var(--rule);
+  border-radius: 0;
+  background: transparent;
+  transition:
+    background-color 0.25s,
+    box-shadow 0.25s;
+}
+.directory .zone-band__link::before {
+  content: counter(entry, decimal-leading-zero);
+  grid-column: 1;
+  grid-row: 1 / span 2;
+  font-family: var(--display);
+  font-size: clamp(1.8rem, 1.3rem + 1.4vw, 2.6rem);
+  font-weight: 800;
+  letter-spacing: -0.04em;
+  line-height: 1;
+  color: var(--zone);
+}
+.directory .zone-band__label {
+  grid-column: 2;
+  grid-row: 1;
+  font-size: clamp(1.25rem, 1.05rem + 0.7vw, 1.6rem);
+}
+.directory .zone-band__label::before {
+  display: none;
+}
+.directory .zone-band__other {
+  grid-column: 2;
+  grid-row: 2;
+}
+.directory .zone-band__desc {
+  grid-column: 3;
+  grid-row: 1 / span 2;
+  margin: 0;
+}
+.directory .zone-band__arrow {
+  grid-column: 4;
+  grid-row: 1 / span 2;
+  color: var(--zone);
+}
+.directory .zone-band__link:hover,
+.directory .zone-band__link:focus-visible {
+  background: var(--plate);
+  box-shadow: inset 5px 0 0 var(--zone);
+}
+
+/* Inner pages: the title stands beside a bar of the page's colour. */
+.page-sign__inner {
+  padding: 4px 0 4px clamp(18px, 2.4vw, 32px);
+  border-bottom: 0;
+  border-left: 8px solid var(--zone);
+}
+.page-sign__other::before {
+  display: none;
+}
+.page-sign__other {
+  color: var(--zone);
+}
+
+/* Section headings and numbers take the same bar. */
+.sign h2 {
+  padding-left: 16px;
+  border-left: 5px solid var(--zone-research);
+}
+[data-zone] .sign h2 {
+  border-left-color: var(--zone);
+}
+.join .sign h2 {
+  border-left-color: currentColor;
+}
+.sign p {
+  padding-left: 21px;
+}
+.stat {
+  padding: 4px 0 4px 18px;
+  border-top: 0;
+  border-left: 5px solid var(--zone);
+}
+.stat__label::before {
+  display: none;
+}
+.member__photo,
+.pi__photo,
+.photo img {
+  border-radius: calc(var(--radius) * 1.5);
+}
+.site-footer {
+  border-top: 1px solid color-mix(in srgb, var(--plate) 22%, transparent);
+}
+
+@media (max-width: 860px) {
+  .directory__head {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .directory .zone-band__link {
+    grid-template-columns: 3.2rem minmax(0, 1fr) auto;
+  }
+  .directory .zone-band__desc {
+    grid-column: 2 / -1;
+    grid-row: 3;
+    margin-top: 6px;
+  }
+  .directory .zone-band__arrow {
+    grid-column: 3;
+  }
+}

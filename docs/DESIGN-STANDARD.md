@@ -204,8 +204,14 @@
 | 照護脈動 Care Pulse | 臨床照護、照護協調、病人安全、遠距與居家照護 | pulse | Plus Jakarta Sans | 親切但精確：先說對病人和照護者有什麼幫助，再說怎麼做；每段不超過 3 句。 |
 | 極簡留白 Quiet Minimal | 護理教育、研究方法、理論與哲學、剛成立的研究室 | airy | DM Sans | 少而準：每一句都有資訊；不用形容詞堆疊；條列不超過 4 點。 |
 | 林間靜養 Quiet Grove | 身心健康、睡眠、正念與壓力調適、療癒環境、健康促進 | grove | Figtree＋Cormorant Garamond | 放慢：短句、留呼吸；以人為本的語言；說感受時也說依據。 |
+| 夜班燈火 Night Shift | 急重症、夜班與輪班、睡眠、遠距監測、醫療科技與 AI | night | Sora | 冷靜、精確：短句、數字和單位寫清楚；少形容詞。 |
+| 原色色塊 Primary Blocks | 健康政策與倡議、公共衛生、護理教育創新、想被一眼記住的年輕團隊 | block | Archivo | 像標語：一句話講一件事、動詞開頭；標題不超過 12 個字。 |
+| 側欄索引 Side Index | 內容多的研究中心、跨領域團隊、長期世代研究、要常常查找資料的網站 | rail | Manrope | 像目錄和索引：名詞開頭、每一項一句話說明；同類的東西用同一種寫法。 |
+| 圓潤暖陽 Sunny Round | 兒童與青少年健康、婦幼、學校衛生、社區健康促進、病人與家屬衛教 | bloom | Nunito | 像跟家長說話：口語、正向、少術語；術語第一次出現就解釋。 |
 
-後五包（v4.44）的版型共用一份基礎樣式：`tools/skins/base.css` 加各自的 `tools/skins/<版型>.css`，由 `npm run skins` 組成 `templates/basic/labsite/skins/<版型>/site.css`。要改這五個版型，改 `tools/skins/` 再重組，不要直接改組好的檔案（`tests/skins.test.js` 會比對）。
+後九包（v4.44 的五包、v4.45 的四包）的版型共用一份基礎樣式：`tools/skins/base.css` 加各自的 `tools/skins/<版型>.css`，由 `npm run skins` 組成 `templates/basic/labsite/skins/<版型>/site.css`。要改這九個版型，改 `tools/skins/` 再重組，不要直接改組好的檔案（`tests/skins.test.js` 會比對）。
+
+v4.44 的五包只換首頁第一屏，擺在一起看太像（都是淺底、黑色膠囊選單、同一套內頁）。v4.45 的四包連選單、內頁標題、卡片、清單一起換，而且彼此的底色、形狀、結構都不同：夜色是整站深色（文字放在分區色上時用深色，`--on-zone`、`--on-join` 寫在風格包裡）、色塊是滿版原色加粗黑線、側欄把選單移到左邊直欄（1080px 以上）、圓潤是圓角和圓形。
 
 每一包都通過模板的對比檢查（4.5:1），而且套用到版型後，發布前檢查的設計規範項目都是零（`tests/design.test.js`）。
 

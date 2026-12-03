@@ -1,0 +1,361 @@
+/* 圓潤 — friendly and round. A floating pill menu, the photo under an arch
+   with circles of colour behind it, the ways in as bright rounded tiles set
+   at stepped heights, and everyone's portrait in a circle. */
+html {
+  --h-weight: 800;
+  --h-track: -0.02em;
+  --soft: calc(var(--radius) * 1.4);
+}
+
+/* Header: a pill that floats over the page. */
+.site-header {
+  padding-top: 12px;
+  background: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  border-bottom: 0;
+}
+.masthead {
+  min-height: 64px;
+  padding-inline: 24px 12px;
+  border-radius: var(--soft);
+  background: var(--plate);
+  box-shadow: 0 10px 30px -18px color-mix(in srgb, var(--ink) 55%, transparent);
+}
+.zone-plate strong {
+  font-weight: 700;
+}
+.zone-plate:hover {
+  background: color-mix(in srgb, var(--zone) 12%, transparent);
+}
+.zone-plate[aria-current="page"] {
+  background: var(--zone);
+  color: var(--on);
+}
+.lang {
+  border-color: var(--rule);
+  background: var(--wall);
+}
+
+/* The opening view. */
+.directory {
+  background: var(--wall);
+}
+body > section.directory {
+  padding-block: clamp(32px, 5vw, 64px) clamp(56px, 7vw, 96px);
+}
+.directory__head {
+  display: grid;
+  grid-template-columns: minmax(0, 6fr) minmax(0, 5fr);
+  gap: clamp(24px, 5vw, 72px);
+  align-items: center;
+}
+.directory__sign {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+  gap: 18px;
+}
+.directory__title {
+  font-size: clamp(2.5rem, 1.4rem + 4vw, 4.75rem);
+  font-weight: 900;
+  line-height: 1.1;
+  overflow-wrap: break-word;
+}
+.directory__other {
+  order: -1;
+  padding: 6px 16px;
+  border-radius: var(--round);
+  background: color-mix(in srgb, var(--zone-team) 14%, var(--plate));
+  letter-spacing: 0.08em;
+  color: var(--ink);
+}
+.directory__lede {
+  font-size: 1.15rem;
+}
+/* The arch, with two circles of colour behind it. */
+.directory__photo {
+  overflow: visible;
+  aspect-ratio: 4 / 5;
+  max-height: 560px;
+  justify-self: center;
+  width: min(100%, 440px);
+  border-radius: 0;
+  background: none;
+}
+.directory__photo img {
+  position: relative;
+  border-radius: 999px 999px var(--soft) var(--soft);
+  background: var(--plate);
+}
+.directory__photo::before,
+.directory__photo::after {
+  content: "";
+  position: absolute;
+  border-radius: 50%;
+}
+.directory__photo::before {
+  left: -14%;
+  bottom: -6%;
+  width: 62%;
+  aspect-ratio: 1;
+  background: color-mix(in srgb, var(--zone-research) 30%, var(--wall));
+}
+.directory__photo::after {
+  right: -9%;
+  top: 8%;
+  width: 26%;
+  aspect-ratio: 1;
+  background: var(--mark);
+}
+.directory__photo figcaption {
+  left: 50%;
+  bottom: 16px;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+.directory .directory__zones {
+  grid-template-columns: none;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 16px;
+  margin-top: clamp(36px, 5vw, 64px);
+}
+.directory .zone-band:nth-child(even) {
+  margin-top: 28px;
+  margin-bottom: -28px;
+}
+.directory .zone-band__link {
+  overflow: hidden;
+  padding: 26px 24px 30px;
+  border: 0;
+  border-radius: var(--soft);
+  background: var(--zone);
+  color: var(--on);
+}
+/* A paler circle rising from the corner of each tile. */
+.directory .zone-band__link::after {
+  content: "";
+  position: absolute;
+  right: -34px;
+  bottom: -46px;
+  width: 130px;
+  height: 130px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--on) 16%, transparent);
+  transition: transform 0.5s var(--ease);
+}
+.directory .zone-band__link:hover::after,
+.directory .zone-band__link:focus-visible::after {
+  transform: scale(1.5);
+}
+.directory .zone-band__label {
+  font-size: 1.4rem;
+  font-weight: 800;
+}
+.directory .zone-band__label::before {
+  display: none;
+}
+.directory .zone-band__other,
+.directory .zone-band__desc {
+  color: inherit;
+}
+.directory .zone-band__arrow {
+  width: 38px;
+  height: 38px;
+  padding: 9px;
+  border-radius: 50%;
+  background: var(--on);
+  color: var(--zone);
+}
+
+/* Inner pages: a soft tinted field with rounded lower corners. */
+.page-sign {
+  position: relative;
+  overflow: hidden;
+  border-radius: 0 0 clamp(28px, 5vw, 64px) clamp(28px, 5vw, 64px);
+  background: color-mix(in srgb, var(--zone) 13%, var(--wall));
+}
+.page-sign::after {
+  content: "";
+  position: absolute;
+  right: -6%;
+  top: -40%;
+  width: clamp(220px, 34vw, 460px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--zone) 20%, transparent);
+}
+.page-sign__inner {
+  position: relative;
+  z-index: 1;
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+.page-sign__title {
+  font-weight: 900;
+}
+.page-sign__other {
+  justify-self: start;
+  padding: 6px 16px;
+  border-radius: var(--round);
+  background: var(--plate);
+  color: var(--ink);
+}
+.page-sign__lede {
+  color: var(--ink);
+}
+
+/* Everything else sits on the warm wall as soft white cards. */
+.statement,
+.projects,
+.pi,
+.alumni,
+.pubs,
+.news,
+.gallery,
+.prose,
+.timeline-band {
+  background: var(--wall);
+}
+.sign p {
+  justify-self: start;
+  padding: 3px 14px;
+  border-radius: var(--round);
+  background: var(--plate);
+}
+.area-list,
+.pub-list,
+.news-list,
+.contact-list,
+.alumni-list {
+  display: grid;
+  gap: 12px;
+  border-top: 0;
+}
+.alumni-list {
+  display: block;
+}
+.area,
+.pub,
+.news-item,
+.contact-item,
+.alumnus {
+  padding: 22px 24px;
+  border: 0;
+  border-radius: var(--soft);
+  background: var(--plate);
+}
+.alumnus {
+  margin-bottom: 12px;
+}
+.tag {
+  border: 0;
+  background: color-mix(in srgb, var(--zone-research) 12%, var(--plate));
+  font-weight: 700;
+}
+.table-wrap {
+  padding: 8px 24px 16px;
+  border-radius: var(--soft);
+  background: var(--plate);
+}
+.project-table th {
+  border-bottom-color: var(--rule);
+}
+.pi__photo {
+  border-radius: 999px 999px var(--soft) var(--soft);
+}
+.pi__col h3 {
+  border-bottom-color: var(--rule);
+}
+/* Portraits in circles, names centred beneath. */
+.member {
+  text-align: center;
+}
+.member__photo {
+  width: min(100%, 11rem);
+  margin-inline: auto;
+  border-radius: 50%;
+  outline: 6px solid color-mix(in srgb, var(--zone-team) 16%, var(--wall));
+  outline-offset: 4px;
+}
+.member__name {
+  margin-top: 18px;
+}
+.photo img {
+  border-radius: var(--soft);
+}
+.stats {
+  gap: 16px;
+}
+.stat {
+  padding: 24px;
+  border-top: 0;
+  border-radius: var(--soft);
+  background: color-mix(in srgb, var(--zone) 12%, var(--plate));
+}
+.stat__value {
+  font-weight: 900;
+  color: var(--ink);
+}
+.milestone::before {
+  border-width: 3px;
+  background: var(--mark);
+}
+/* The invitation is a rounded panel, not a band. */
+.join {
+  background: var(--wall);
+  color: var(--on-join);
+}
+.join > .wrap {
+  padding: clamp(28px, 5vw, 64px);
+  border-radius: clamp(28px, 4vw, 48px);
+  background: var(--zone-join);
+}
+[data-page="contact"] .join {
+  background: var(--wall);
+  color: var(--ink);
+}
+[data-page="contact"] .join > .wrap {
+  background: var(--plate);
+}
+.join .sign p,
+[data-page="contact"] .join .sign p {
+  background: none;
+  padding: 0;
+}
+.site-footer {
+  border-radius: clamp(28px, 5vw, 64px) clamp(28px, 5vw, 64px) 0 0;
+}
+
+@media (max-width: 1024px) {
+  .masthead {
+    padding: 4px 16px 0;
+    overflow: hidden;
+  }
+  .zones {
+    margin: 0;
+    padding: 6px 0 10px;
+  }
+}
+@media (max-width: 860px) {
+  .directory__head {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .directory__photo {
+    width: min(78%, 340px);
+  }
+  .directory .directory__zones {
+    grid-auto-flow: row;
+  }
+  .directory .zone-band:nth-child(even) {
+    margin-block: 0;
+  }
+  .area,
+  .pub,
+  .news-item,
+  .contact-item,
+  .alumnus {
+    padding: 18px;
+  }
+}

@@ -1,0 +1,31 @@
+/* Theme tokens for the 色塊 (block) skin. Same variable names as every
+   skin, so a lab's colours can be carried across; fonts are loaded here. */
+@import url("https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&family=Archivo:wght@400;500;700;800;900&display=swap");
+
+/* Primary colours on warm paper: blue, red, black and yellow fields, with
+   black for every line. Yellow (--mark) is also the current page in the menu
+   and the focus ring. No rounded corners. */
+:root {
+  --zone-research: #1a3fc7;
+  --zone-team: #c9281a;
+  --zone-publications: #16161a;
+  --zone-join: #ffd21e;
+  --on-zone: #ffffff;
+  --on-join: #16161a;
+
+  /* Accent and keyboard focus. */
+  --mark: #ffd21e;
+
+  --ink: #16161a;
+  --ink-soft: #46464d;
+  --wall: #f3efe6;
+  --plate: #ffffff;
+  --rule: #cfc8b8;
+
+  --font: "Archivo", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif;
+  /* How much the site moves: none, subtle or lively. Visitors who ask their
+     system for reduced motion always get none. */
+  --motion: subtle;
+  --radius: 0px;
+  --max: 1200px;
+}

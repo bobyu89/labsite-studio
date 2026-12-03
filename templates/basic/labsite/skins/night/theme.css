@@ -1,0 +1,31 @@
+/* Theme tokens for the 夜色 (night) skin. Same variable names as every
+   skin, so a lab's colours can be carried across; fonts are loaded here. */
+@import url("https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Sora:wght@400;500;600;700&display=swap");
+
+/* Night blue from edge to edge. The zone colours are bright here, because
+   they are read on the dark: text placed on them is the dark navy. Amber
+   (--mark) lights the current page, the heading rules and the focus ring. */
+:root {
+  --zone-research: #5fd4c3;
+  --zone-team: #8fb6ff;
+  --zone-publications: #f4b860;
+  --zone-join: #ff9c88;
+  --on-zone: #0b1220;
+  --on-join: #0b1220;
+
+  /* Accent and keyboard focus. */
+  --mark: #f4b860;
+
+  --ink: #eef2f8;
+  --ink-soft: #a8b4c8;
+  --wall: #0b1220;
+  --plate: #131c2e;
+  --rule: #2a3550;
+
+  --font: "Sora", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif;
+  /* How much the site moves: none, subtle or lively. Visitors who ask their
+     system for reduced motion always get none. */
+  --motion: subtle;
+  --radius: 14px;
+  --max: 1200px;
+}

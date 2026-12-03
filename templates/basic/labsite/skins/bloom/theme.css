@@ -1,0 +1,31 @@
+/* Theme tokens for the 圓潤 (bloom) skin. Same variable names as every
+   skin, so a lab's colours can be carried across; fonts are loaded here. */
+@import url("https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&family=Nunito:wght@400;600;700;800;900&display=swap");
+
+/* A warm peach wall with white cards; coral, violet, teal and raspberry
+   fill the tiles on the home page. Sunny yellow (--mark) is the small circle
+   beside the photo and the focus ring. */
+:root {
+  --zone-research: #c43d22;
+  --zone-team: #6646cc;
+  --zone-publications: #0c726a;
+  --zone-join: #bd2464;
+  --on-zone: #ffffff;
+  --on-join: #ffffff;
+
+  /* Accent and keyboard focus. */
+  --mark: #ffb703;
+
+  --ink: #2b2140;
+  --ink-soft: #5d5470;
+  --wall: #fff1e6;
+  --plate: #ffffff;
+  --rule: #f0dccb;
+
+  --font: "Nunito", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif;
+  /* How much the site moves: none, subtle or lively. Visitors who ask their
+     system for reduced motion always get none. */
+  --motion: lively;
+  --radius: 24px;
+  --max: 1200px;
+}

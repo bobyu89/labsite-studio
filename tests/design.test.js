@@ -52,9 +52,9 @@ test("designBrief: only the chosen domains, the page's register and the lab prof
   assert.deepEqual(["index.html", "en/index.html", "research.html", "members.html", "publications.html", "en/contact.html"].map(registerOf), ["showcase", "showcase", "showcase", "record", "record", "record"]);
 });
 
-test("style packs: eleven, each on a real skin, readable (contrast), and every colour lands in that skin's theme.css", () => {
+test("style packs: fifteen, each on a real skin, readable (contrast), and every colour lands in that skin's theme.css", () => {
   const skins = JSON.parse(readFileSync(ROOT + "labsite/skins.json", "utf8")).skins.map((s) => s.id);
-  assert.equal(STYLE_PACKS.length, 11);
+  assert.equal(STYLE_PACKS.length, 15);
   for (const pack of STYLE_PACKS) {
     assert.ok(skins.includes(pack.skin), pack.id + " skin " + pack.skin);
     assert.deepEqual(contrastIssues({ "--on-zone": "#ffffff", "--on-join": "#ffffff", ...pack.vars }), [], pack.id + " contrast");
@@ -79,7 +79,7 @@ test("the templates pass every new check, on every skin", () => {
   const pages = all.filter((f) => f.endsWith(".html") && !f.startsWith("labsite")).map((path) => ({ path, html: readFileSync(ROOT + path, "utf8") }));
   const sizes = all.map((path) => ({ path, size: statSync(ROOT + path).size }));
   const skinIds = JSON.parse(readFileSync(ROOT + "labsite/skins.json", "utf8")).skins.map((s) => s.id);
-  assert.equal(skinIds.length, 9);
+  assert.equal(skinIds.length, 13);
   for (const dir of skinIds.map((id) => (id === "guide" ? "css/" : `labsite/skins/${id}/`))) {
     const styles = ["theme.css", "site.css"].map((f) => ({ path: dir + f, text: readFileSync(ROOT + dir + f, "utf8") }));
     assert.deepEqual(designSite({ pages, styles, files: sizes }), {}, dir);

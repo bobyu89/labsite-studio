@@ -1,0 +1,240 @@
+/* 夜色 — the whole site is dark. The lab photo fills the opening view behind
+   a night-blue veil, the name sits large at its foot, and the ways in are
+   glass cards lit by their own colour. Numbers and markers glow. */
+html {
+  color-scheme: dark;
+  --h-weight: 600;
+  --h-track: -0.025em;
+}
+/* On the home page the "zone" is the light ink, so what sits on it is dark. */
+body {
+  --on: var(--wall);
+}
+
+/* Header: glass over the photo; "you are here" is a lit underline. */
+.site-header {
+  background: color-mix(in srgb, var(--wall) 72%, transparent);
+  border-bottom-color: color-mix(in srgb, var(--ink) 12%, transparent);
+}
+.zone-plate:hover {
+  background: color-mix(in srgb, var(--ink) 10%, transparent);
+}
+.zone-plate[aria-current="page"] {
+  background: color-mix(in srgb, var(--ink) 12%, transparent);
+  color: var(--ink);
+  box-shadow: inset 0 -2px 0 var(--mark);
+}
+.zone-plate[aria-current="page"] strong {
+  font-weight: 700;
+}
+.lang {
+  border-color: color-mix(in srgb, var(--ink) 55%, transparent);
+}
+
+/* The opening view: photo behind everything, text at its foot. */
+.directory {
+  position: relative;
+  isolation: isolate;
+  background:
+    radial-gradient(70% 60% at 85% 0%, color-mix(in srgb, var(--zone-team) 20%, transparent), transparent 70%),
+    var(--wall);
+}
+body > section.directory {
+  padding-block: 0 clamp(40px, 5vw, 72px);
+}
+.directory > .wrap {
+  display: grid;
+  gap: clamp(24px, 3vw, 40px);
+}
+.directory__head {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  min-height: clamp(420px, 50vw, 680px);
+  padding-top: 96px;
+}
+.directory__sign {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+.directory__title {
+  font-size: clamp(2.75rem, 1.2rem + 5.6vw, 6rem);
+  line-height: 1.04;
+  overflow-wrap: break-word;
+}
+.directory__other {
+  order: -1;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--ink);
+}
+.directory__other::before {
+  content: "";
+  width: 0.6em;
+  height: 0.6em;
+  flex: none;
+  border-radius: 50%;
+  background: var(--mark);
+  box-shadow: 0 0 14px 2px var(--mark);
+}
+.directory__lede {
+  max-width: 30em;
+  font-size: 1.15rem;
+  color: var(--ink);
+}
+.directory__photo {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: 0;
+}
+.directory__photo img {
+  filter: saturate(0.8) brightness(0.7);
+}
+/* The veil: solid night at the foot, thinning toward the top. */
+.directory__photo::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    to top,
+    var(--wall) 6%,
+    color-mix(in srgb, var(--wall) 82%, transparent) 46%,
+    color-mix(in srgb, var(--wall) 38%, transparent)
+  );
+}
+.directory__photo figcaption {
+  left: auto;
+  right: var(--gutter);
+  top: 16px;
+  bottom: auto;
+  z-index: 1;
+  background: color-mix(in srgb, var(--plate) 72%, transparent);
+}
+.directory .zone-band__link {
+  border: 1px solid color-mix(in srgb, var(--ink) 14%, transparent);
+  border-top: 2px solid var(--zone);
+  background: color-mix(in srgb, var(--plate) 70%, transparent);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+  transition:
+    box-shadow 0.3s,
+    transform 0.35s var(--ease);
+}
+.zone-band__label::before {
+  box-shadow: 0 0 12px 1px var(--zone);
+}
+.zone-band__arrow {
+  color: var(--zone);
+}
+.zone-band__link:hover,
+.zone-band__link:focus-visible {
+  box-shadow:
+    0 0 0 1px var(--zone),
+    0 18px 44px -18px var(--zone);
+}
+
+/* Inner pages: a glow in the page's colour behind the title. */
+.page-sign {
+  background:
+    radial-gradient(60% 120% at 90% 0%, color-mix(in srgb, var(--zone) 22%, transparent), transparent 70%),
+    var(--wall);
+}
+.page-sign__other::before {
+  box-shadow: 0 0 14px 2px var(--zone);
+}
+
+/* Section headings carry a short lit rule. */
+.sign::before {
+  content: "";
+  order: -2;
+  width: 40px;
+  height: 2px;
+  margin-bottom: 6px;
+  background: var(--mark);
+  box-shadow: 0 0 12px var(--mark);
+}
+.area-list,
+.pub-list,
+.news-list,
+.contact-list,
+.alumni-list {
+  border-top-color: var(--rule);
+}
+.project-table th,
+.pi__col h3 {
+  border-bottom-color: var(--rule);
+}
+.tag {
+  border-color: color-mix(in srgb, var(--ink) 18%, transparent);
+}
+.member__photo,
+.pi__photo,
+.photo img {
+  border: 1px solid var(--rule);
+}
+
+/* Numbers glow in their own colour. */
+.stat {
+  border-top: 2px solid var(--zone);
+}
+.stat__value {
+  color: var(--zone);
+  text-shadow: 0 0 28px color-mix(in srgb, var(--zone) 45%, transparent);
+}
+.stat__label::before {
+  display: none;
+}
+.milestone::before {
+  box-shadow: 0 0 12px var(--zone-research);
+}
+
+/* The invitation: a dark panel with a glow, and one bright button. */
+.join {
+  background:
+    radial-gradient(60% 130% at 100% 0%, color-mix(in srgb, var(--zone-join) 20%, transparent), transparent 70%),
+    var(--plate);
+  color: var(--ink);
+}
+.join .sign p {
+  color: var(--ink-soft);
+}
+.join .btn {
+  border-color: var(--zone-join);
+  background: var(--zone-join);
+  color: var(--on-join);
+}
+.join .btn:hover {
+  background: transparent;
+  color: var(--zone-join);
+}
+
+/* Footer: one shade deeper than the page. */
+.site-footer {
+  background: color-mix(in srgb, var(--wall) 55%, #000000);
+  color: var(--ink-soft);
+  border-top: 1px solid var(--rule);
+}
+.foot__name,
+.foot__list a {
+  color: var(--ink);
+}
+.foot__other,
+.foot__small {
+  color: var(--ink-soft);
+}
+.foot__small {
+  border-top-color: var(--rule);
+}
+
+@media (max-width: 860px) {
+  .directory__head {
+    min-height: clamp(360px, 92vw, 520px);
+    padding-top: 72px;
+  }
+  .directory__photo figcaption {
+    display: none;
+  }
+}

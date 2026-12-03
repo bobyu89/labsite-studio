@@ -1,0 +1,30 @@
+/* Theme tokens for the 側欄 (rail) skin. Same variable names as every
+   skin, so a lab's colours can be carried across; fonts are loaded here. */
+@import url("https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&family=Manrope:wght@400;500;600;700;800&display=swap");
+
+/* Sand paper and a deep teal column for the menu; terracotta, teal, ochre
+   and plum mark the four zones. Amber (--mark) is the focus ring. */
+:root {
+  --zone-research: #a8401f;
+  --zone-team: #0e6660;
+  --zone-publications: #7d5410;
+  --zone-join: #6d2a4d;
+  --on-zone: #ffffff;
+  --on-join: #ffffff;
+
+  /* Accent and keyboard focus. */
+  --mark: #e2a13a;
+
+  --ink: #14302f;
+  --ink-soft: #4b5f5d;
+  --wall: #f3ede3;
+  --plate: #fffdf9;
+  --rule: #dcd3c4;
+
+  --font: "Manrope", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif;
+  /* How much the site moves: none, subtle or lively. Visitors who ask their
+     system for reduced motion always get none. */
+  --motion: subtle;
+  --radius: 12px;
+  --max: 1200px;
+}
