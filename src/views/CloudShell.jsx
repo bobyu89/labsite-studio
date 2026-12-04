@@ -463,6 +463,14 @@ function CloudHome({ p, onSetPassword, setConfirm }) {
             <a className="text-link" href="/manual.html" target="_blank" rel="noopener">
               操作手冊
             </a>
+            。平台如何處理資料，請看{" "}
+            <a className="text-link" href="/legal/privacy" target="_blank" rel="noopener">
+              隱私權政策
+            </a>{" "}
+            與{" "}
+            <a className="text-link" href="/legal/terms" target="_blank" rel="noopener">
+              服務條款
+            </a>
             。
           </p>
         </div>
@@ -673,6 +681,17 @@ export default function CloudShell({ p, notice, setNotice, device, setDevice }) 
                 <strong>另一台裝置已經登入？</strong>在那台裝置按右上角「其他裝置登入」，用這台的相機掃 QR code 也可以。
               </p>
             </div>
+            <p className="legal-links">
+              登入即表示同意{" "}
+              <a className="text-link" href="/legal/terms">
+                服務條款
+              </a>{" "}
+              與{" "}
+              <a className="text-link" href="/legal/privacy">
+                隱私權政策
+              </a>
+              。
+            </p>
           </div>
         ) : p.project ? (
           <Project p={p} device={device} setDevice={setDevice} setConfirm={setConfirm} />

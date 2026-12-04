@@ -132,7 +132,7 @@ test("方案: 免費版 pages carry the LabSite line; a paid site is served on i
   // 免費版: one line before </body>, linking to the editor; a different ETag; other files untouched.
   await setPlan(site.id, { plan: "free" });
   const free = await page("https://x.workers.dev/sung/");
-  assert.match(free.html, /<div data-labsite-badge[^>]*>Made with <a href="https:\/\/studio\.example"[^>]*>LabSite<\/a><\/div><\/body>/);
+  assert.match(free.html, /<div data-labsite-badge[^>]*>Made with <a href="https:\/\/studio\.example"[^>]*>LabSite<\/a> <span aria-hidden="true">·<\/span> <a href="https:\/\/studio\.example\/legal\/privacy#visitors"[^>]*>隱私權政策<\/a><\/div><\/body>/);
   assert.notEqual(free.etag, plain.etag);
   assert.equal((await serve(new Request("https://x.workers.dev/sung/", { headers: { "If-None-Match": free.etag } }), env)).status, 304);
   assert.doesNotMatch((await page("https://x.workers.dev/sung/css/main.css")).html, /Made with/);
