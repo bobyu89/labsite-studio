@@ -4,11 +4,12 @@
 //   <slug>.<SITE_DOMAIN>/path   when SITE_DOMAIN is set and matches the host
 //   <host>/<slug>/path          otherwise (e.g. on workers.dev)
 import { sitePlan, siteIdForHost } from "./plans.js";
-import { visitorSettings, formHtml, askHtml, submitForm, answerVisitor } from "./visitors.js";
+import { visitorSettings, formHtml, askHtml, submitForm, answerVisitor, privacyUrl } from "./visitors.js";
 import { hasFeature } from "../../src/site/plans.js";
 import { RepoError } from "./repo.js";
 import { getSite, loadTree, getCommit, blobStream } from "./repo.js";
 import { contentType, isHtml } from "./mime.js";
+import { serveFont, ownFonts, FONT_MARK } from "./fonts.js";
 
 const notFound = (text = "找不到這個頁面。") =>
   new Response(
@@ -31,10 +32,13 @@ export async function hostRoute(url, env) {
 
 // 免費版: a line at the foot of every page, added as the page is served, so
 // it goes away the moment the site's plan changes.
-const badge = (env) => {
+const badge = (env, lang = "zh") => {
   const to = String(env.STUDIO_URL || "").trim();
   const name = to ? `<a href="${to.replace(/"/g, "&quot;")}" rel="noopener" style="color:inherit;font-weight:600">LabSite</a>` : "<strong>LabSite</strong>";
-  return `<div data-labsite-badge style="padding:10px 16px;text-align:center;font:13px/1.6 system-ui,-apple-system,'Noto Sans TC',sans-serif;color:#555;background:#f6f6f5;border-top:1px solid #e2e2e0">Made with ${name}</div>`;
+  // The platform's 隱私權政策, for the visitor (legal.js on the editor host).
+  const privacy = privacyUrl(env, lang);
+  const policy = privacy ? ` <span aria-hidden="true">·</span> <a href="${attr(privacy)}" rel="noopener" style="color:inherit">${lang === "en" ? "Privacy" : "隱私權政策"}</a>` : "";
+  return `<div data-labsite-badge style="padding:10px 16px;text-align:center;font:13px/1.6 system-ui,-apple-system,'Noto Sans TC',sans-serif;color:#555;background:#f6f6f5;border-top:1px solid #e2e2e0">Made with ${name}${policy}</div>`;
 };
 
 // 編輯這一頁: a browser that opened the site from the editor's 看網站
@@ -145,8 +149,9 @@ async function pageExtras(env, siteId, siteName, path, prefix) {
   const showForm = form.on && hasFeature(plan, "forms") && zhPath === form.page;
   const showAsk = ask.on && hasFeature(plan, "ask");
   if (!plan.badge && !showForm && !showAsk) return null;
-  const formPart = showForm ? formHtml({ settings: form, siteName, lang, prefix, page: path }) : "";
-  const tail = (showAsk ? askHtml({ settings: ask, lang, prefix }) : "") + (plan.badge ? badge(env) : "");
+  const privacy = privacyUrl(env, lang);
+  const formPart = showForm ? formHtml({ settings: form, siteName, lang, prefix, page: path, privacy }) : "";
+  const tail = (showAsk ? askHtml({ settings: ask, lang, prefix, privacy }) : "") + (plan.badge ? badge(env, lang) : "");
   // The ETag changes with what is added and how it is worded.
   const mark = (plan.badge ? "b" : "") + (showForm ? "f" + (form.title + form.intro).length : "") + (showAsk ? "a" + ask.greeting.length : "");
   return { formPart, tail, mark };
@@ -175,6 +180,9 @@ export async function serve(request, env, ctx, fetchImpl = fetch) {
   const r = (await hostRoute(url, env)) || route(url, env);
   if (!r) return notFound("這裡沒有網站。");
   if (r.redirect) return Response.redirect(url.origin + r.redirect, 301);
+  // 字型 (fonts.js): web fonts come from this host, not from the visitor's browser to Google.
+  if (r.path.startsWith("_fonts/")) return serveFont(request, r.path.slice(7), ctx, fetchImpl);
+  const base = r.prefix;
   const flag = url.searchParams.get("ls-edit");
   if (flag === "on" || flag === "off") {
     url.searchParams.delete("ls-edit");
@@ -224,7 +232,7 @@ export async function serve(request, env, ctx, fetchImpl = fetch) {
     if (isHtml(path) && request.method === "GET") {
       const html = await new Response(await blobStream(env, entry.hash)).text();
       const marked = /<body[^>]*>/i.test(html) ? html.replace(/<body[^>]*>/i, (b) => b + DRAFT_BAR) : DRAFT_BAR + html;
-      return new Response(marked, { status, headers });
+      return new Response(ownFonts(marked, base), { status, headers });
     }
   }
   // An editor looking at their own site (編輯這一頁) is not a visit.
@@ -241,13 +249,18 @@ export async function serve(request, env, ctx, fetchImpl = fetch) {
     headers["Cache-Control"] = "private, max-age=0, must-revalidate";
     headers.Vary = "Cookie";
   }
-  if (extras) {
-    headers.ETag = `"${entry.hash}-${extras.mark}"`;
+  // Pages and stylesheets are read as text on the way out: their Google Fonts
+  // addresses become this site's own (fonts.js).
+  const fonts = isHtml(path) || /\.css$/i.test(path);
+  if (extras || fonts) {
+    headers.ETag = `"${entry.hash}-${(extras?.mark || "") + (fonts ? FONT_MARK : "")}"`;
     if (status === 200 && request.headers.get("If-None-Match") === headers.ETag) return new Response(null, { status: 304, headers });
     if (request.method === "HEAD") return new Response(null, { status, headers });
     const stream = await blobStream(env, entry.hash);
     if (!stream) return new Response("內容遺失", { status: 500 });
-    return new Response(addExtras(await new Response(stream).text(), extras), { status, headers });
+    let text = await new Response(stream).text();
+    if (extras) text = addExtras(text, extras);
+    return new Response(fonts ? ownFonts(text, base) : text, { status, headers });
   }
   if (status === 200 && request.headers.get("If-None-Match") === etag) return new Response(null, { status: 304, headers });
   const body = request.method === "HEAD" ? null : await blobStream(env, entry.hash);
