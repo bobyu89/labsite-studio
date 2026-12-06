@@ -36,6 +36,7 @@ labsite-studio-cloud  (Worker：編輯器 + /api)
 | `src/sites.js` | 公開網站：依網址找到網站，回應已發布版本的檔案 |
 | `src/github.js` | 從 GitHub 匯入（一次下載 tarball）與發布後備份 |
 | `migrations/` | D1 資料表 |
+| `src/platform.js` | 研究平台整合：服務綁定取資料、預覽與同步、每小時的同步、`/sso` 登入 |
 | `dev/` | 不需要 workerd 的本機模擬（Node 內建 SQLite + 資料夾） |
 
 ## 本機開發
@@ -135,6 +136,49 @@ npx --prefix cloud wrangler secret put ANTHROPIC_API_KEY -c cloud/wrangler.api.t
 ### （選用）改用 Cloudflare Access 的 Email 驗證碼
 
 老師人數變多、想要更強的登入時：Workers & Pages → `labsite-studio-cloud` → Settings → Domains & Routes → `workers.dev` 那一列按 **Enable Cloudflare Access**，在允許名單填 Email，把視窗中的 POLICY_AUD 與 TEAM_DOMAIN 填進 `wrangler.api.toml` 的 `ACCESS_AUD`、`ACCESS_TEAM_DOMAIN` 再部署。邀請連結仍可同時使用。
+
+### 研究平台整合（v4.33）
+
+> LabSite 這一側的版本紀錄是 v4.48（見 `VALIDATION.md`）；這一節的名稱照研究平台那一側的約定。
+
+老師在研究室平台（另一個 Worker `lab-platform`，同一個 Cloudflare 帳號、Cloudflare Access 團隊 `solitary-fog-b0ae.cloudflareaccess.com`）改一次，公開網站就跟著改：論文、學生（只有同意公開的，由研究平台篩選）、老師的個人資料。程式在 `src/platform.js`（雲端）與 `../src/site/platformSync.js`（把資料變成頁面上的修改）。
+
+**資料怎麼來**：服務綁定 RPC，沒有密碼、沒有公開網址。`wrangler.api.toml`：
+
+```toml
+[[services]]
+binding = "LAB_PLATFORM"
+service = "lab-platform"
+entrypoint = "LabSiteBridge"
+```
+
+呼叫 `await env.LAB_PLATFORM.siteData(老師的研究平台 Email)`，回 `SiteData`（版本 1，欄位見 `platformSync.js` 的 `cleanSiteData`）或 `null`（不是研究平台上的在職老師）。沒有這個綁定時（本機、其他部署）整個功能不出現，其他照常。本機試用：`npm --prefix cloud run dev:node:platform`（`dev/platformFake.js` 回範例資料）。
+
+**哪個網站是誰的**：管理者在「平台設定 › 研究平台」替每個網站填老師在研究平台用的 Email（存在 D1 `settings` 的 `platform:<網站 id>`），按「測試連線」會顯示研究平台有幾篇論文、幾位目前成員、幾位畢業成員。沒填的網站完全不會被動到。
+
+**同步做什麼**
+
+| 項目 | 自動 | 只提示 |
+|---|---|---|
+| 論文 | 網站上沒有的（先比 DOI，再比正規化的標題）照網站原本的格式加到對的清單：期刊／研討會、中文論文進中文清單，中文頁和英文頁各一次，新的在前、編號重排。網站的論文清單由資料檔產生時（`data/*.json`，例如賀老師的 `data/nstc.json`）改資料檔，中英文頁共用。同步加過的論文在研究平台改了會跟著更新（對照表 `platform-map:<網站 id>`）；老師自己的舊論文永遠不刪；同步加過、老師自己刪掉的不會再放回去。 | 書籍、專章等網站沒有對應清單的；找不到合適清單的。 |
+| 成員 | 目前成員加進成員清單（依博士／碩士等標題選清單，複製一張既有的卡片，只留名字、身分、研究方向，照片換成首字）；畢業成員放進「畢業成員」清單（網站有的話）。**學生取消同意公開時**，同步加過的這個人會從草稿移除，**而且同時從公開網站移除**：見下方。 | 網站沒有畢業成員清單時的畢業生；老師自己手動加、後來不在研究平台上的人（同步不刪，只提醒老師確認）。 |
+| 主持人資料 | 簡介、學歷、經歷、專長、聯絡方式：頁面上在老師名字旁、有這些標題（簡介／學歷／經歷／現職與經歷／專長／聯絡方式…）的區塊，整段換成研究平台的內容。第一次要老師在編輯器按「從研究平台同步」看過並確認，之後研究平台改了，每小時的檢查才會自動更新。 | 網站上找不到位置的部分：存進研究室檔案（`lab:<網站 id>` 的 `teacher`，AI 助手寫東西時會參考），並在同步紀錄提示。 |
+
+**什麼時候同步**
+
+- 編輯器：「從研究平台同步」（開始畫面、左側「資料」）。先「看看會改什麼」（逐頁顯示改前／改後），確認後「存成一個版本」，和平常一樣按「發布」才公開。只有老師可以按；學生可以看。
+- 每小時（既有的 `17 * * * *` 排程）：有變更就存一個「研究平台同步」版本。網站原本沒有其他還沒發布的修改時直接發布；有的話不發布，老師的網站卡片、開始畫面與編輯器上方會顯示「研究平台有 n 項更新待發布」。研究平台的資料和上次完整套用時一樣，就不讀頁面、不存版本（可以一直重跑）。
+- **取消同意公開一定要上公開網站**：草稿裡有其他還沒發布的修改時，不能整個草稿發布。這時把「移除這個人」單獨套用在目前公開的版本上，存成一個放在草稿旁邊的版本（`repo.js` 的 `sideCommit`，上一版是目前公開的版本）並發布；草稿也一樣移除這個人，其餘修改仍等老師發布。之後老師發布草稿時會取代這個旁邊的版本，這個人仍不在上面。
+- 同步紀錄（D1 `platform_syncs`，migration `0010`）：每次在編輯器同步、每次有改動、失敗、或出現新的提示時記一筆，老師在「從研究平台同步」看得到。
+
+**用研究平台登入（`GET /sso`）**：Cloudflare Access 只保護編輯器的 `/sso` 這一個路徑，和研究平台同一個 Access 團隊，所以老師已經登入研究平台時會直接通過。LabSite 自己驗證 `Cf-Access-Jwt-Assertion`（團隊 `ACCESS_TEAM_DOMAIN`、對象 `SSO_ACCESS_AUD`；原本保護整個網域的 `ACCESS_AUD` 不變、仍是空的），是 LabSite 已經認得的人（管理者、某個網站的成員、受邀建站的老師）就登入（`sessions.via = 'sso'`），再轉到 `?next=` 指定的本站路徑（只接受 `/` 開頭的本站路徑，其他一律回首頁）；不認得的人看到「這個 email（…）還沒有 LabSite 網站的權限，請管理者在 LabSite 加入你。」。兩個設定任一個是空的就一律拒絕。Email＋密碼與登入連結照舊可用。研究平台的「研究室網站」按鈕連到 `https://labsite-studio-cloud.shiftguard-navicare.workers.dev/sso?next=/`（要直接進某個網站：`next=/%3Fedit%3D<網站代稱>`）。
+
+**管理者要做一次的設定**
+
+1. Cloudflare 儀表板 → **Zero Trust** → **Access** → **Applications** → **Add an application** → **Self-hosted**：網域 `labsite-studio-cloud.shiftguard-navicare.workers.dev`，**路徑 `sso`**（只保護 `/sso`，編輯器其他路徑不受影響）。Policy：Allow，Include 選 Access 群組「研究室平台成員（自動同步）」，再加上其他用 LabSite 的老師的 Email。存好後複製這個 application 的 **Application Audience (AUD) Tag**。
+2. Worker 變數（不是密碼，不用 secret）：`ACCESS_TEAM_DOMAIN = "solitary-fog-b0ae.cloudflareaccess.com"`（已經寫在 `wrangler.api.toml`）、`SSO_ACCESS_AUD = "<第 1 步的 AUD>"`。請寫進 `cloud/wrangler.api.toml` 的 `[vars]` 再推到 `main`：自動部署會用檔案裡的變數取代儀表板上設定的值，只在儀表板改會在下次部署被清掉。
+3. 部署順序：**先部署 `lab-platform`**（要已經匯出 `LabSiteBridge` 進入點），**再部署 LabSite**（推到 `main`）。LabSite 的設定裡有指向 `lab-platform` 的服務綁定，對方還不存在時 LabSite 的部署預期會失敗；對方存在但還沒有 `LabSiteBridge` 時，預期部署會成功、同步時記錄「研究平台回應錯誤」（這兩種情況都沒有實際試過）。
+4. LabSite 用管理者登入 → 「平台設定」→「研究平台」：每個網站填老師在研究平台用的 Email，按「測試連線」確認數字對，再按「儲存」。然後請老師打開編輯器按一次「從研究平台同步」，看過改了什麼後存成版本並發布（主持人資料要這一次確認後，之後才會自動更新）。
 
 ### （之後）自訂網域
 

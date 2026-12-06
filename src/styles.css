@@ -9660,6 +9660,62 @@ button.pi-source:hover:not(:disabled) {
   }
 }
 
+/* 從研究平台同步 */
+.platform-sync {
+  display: grid;
+  gap: 12px;
+}
+.platform-preview,
+.platform-log {
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  min-width: 0;
+}
+.platform-preview h3,
+.platform-preview h4,
+.platform-log h3 {
+  margin: 0;
+  font-size: 15px;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.platform-preview h4 {
+  font-size: 14px;
+}
+.platform-changes,
+.platform-suggestions,
+.platform-log ul {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 4px;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.platform-log details {
+  margin-top: 4px;
+}
+.platform-site {
+  display: grid;
+  gap: 6px;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+.platform-site-edit {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  align-items: flex-end;
+}
+.platform-site-edit .field {
+  flex: 1 1 260px;
+  margin: 0;
+}
+
 /* 招生報名表、訪客問答 */
 .visitor-tools {
   display: grid;

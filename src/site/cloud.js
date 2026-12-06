@@ -100,6 +100,13 @@ export function cloudApi(fetchImpl = (...a) => fetch(...a)) {
     deleteFormEntry: (id, eid) => call("DELETE", site(id) + "/form/entries/" + eid),
     askInfo: (id) => call("GET", site(id) + "/ask"),
     saveAsk: (id, body) => call("PUT", site(id) + "/ask", body),
+    // 研究平台同步 (cloud/src/platform.js)
+    platform: (id) => call("GET", site(id) + "/platform"),
+    platformPreview: (id) => call("POST", site(id) + "/platform/preview", {}),
+    platformSync: (id) => call("POST", site(id) + "/platform/sync", {}),
+    adminPlatform: () => call("GET", "/admin/platform"),
+    setPlatformEmail: (id, email) => call("PUT", "/admin/platform/sites/" + encodeURIComponent(id), { email }),
+    testPlatform: (email) => call("POST", "/admin/platform/test", { email }),
     papers: (id) => call("GET", site(id) + "/papers"),
     checkPapers: (id) => call("POST", site(id) + "/papers/check", {}),
     dismissPapers: (id, keys) => call("POST", site(id) + "/papers/dismiss", { keys }),
