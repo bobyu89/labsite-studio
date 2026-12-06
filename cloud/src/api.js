@@ -49,6 +49,7 @@ import { aiProfileImport, aiFindTeacher, aiThemes, aiAssist, aiDescribePhoto, ai
 import { saveProviderKey, listProviderModels, providerKeys } from "./providers.js";
 import { aiSocialPost, aiReportSummary } from "./aiExtras.js";
 import { papersView, checkPapers, dismissPapers, checkAllPapers } from "./papers.js";
+import { platformAvailable, platformAdminView, setPlatformEmail, testPlatform, previewSync, runSync, platformView, platformPending, syncAllPlatform, ssoResponse } from "./platform.js";
 import { visitorSettings, cleanForm, saveForm, saveAsk, formEntries, markEntry, deleteEntry, unreadForms, purgeForms, askedQuestions } from "./visitors.js";
 import { modelName } from "../../src/site/aiModels.js";
 import { FEATURE_POINTS, assistPoints } from "../../src/site/aiPoints.js";
@@ -336,8 +337,11 @@ export function createApp({ fetchImpl = (...a) => fetch(...a) } = {}) {
       // A teacher of a Max site with room left may build another site with the wizard.
       canCreate: user.admin ? null : slotFor(sites, records),
       sites: await (async () => {
-        const keys = sites.flatMap((s) => ["review:" + s.id, "schedule:" + s.id, "health:" + s.id, "papers:" + s.id]);
+        const keys = sites.flatMap((s) => ["review:" + s.id, "schedule:" + s.id, "health:" + s.id, "papers:" + s.id, "platform:" + s.id]);
         const extra = keys.length ? await getSettings(c.env, keys) : {};
+        // 研究平台同步: linked sites, and how many platform updates wait for 發布.
+        const platformOn = platformAvailable(c.env);
+        const platformWaiting = platformOn ? await platformPending(c.env, sites.filter((s) => extra["platform:" + s.id])) : new Map();
         return sites.map((s) => ({
           ...withPlan(siteView(c.env, s), plans.get(s.id), monthOf(plans.get(s.id))),
           // The models this site's plan includes (AI 助手).
@@ -350,6 +354,7 @@ export function createApp({ fetchImpl = (...a) => fetch(...a) } = {}) {
           inbox: s.role === "contributor" ? 0 : unread.get(s.id) || 0,
           // 新論文自動上架: papers on ORCID that are not on the site yet.
           papers: plans.get(s.id).features.includes("papers") ? (JSON.parse(extra["papers:" + s.id] || "null")?.items || []).length : 0,
+          platform: platformOn && extra["platform:" + s.id] ? { pending: platformWaiting.get(s.id) || 0 } : null,
         }));
       })(),
     });
@@ -481,6 +486,20 @@ export function createApp({ fetchImpl = (...a) => fetch(...a) } = {}) {
 
   // OpenAI / Google keys for the AI 助手: checked by listing the models, stored write-only.
   const PROVIDER_ENV = { openai: "OPENAI_API_KEY", google: "GEMINI_API_KEY" };
+  // 研究平台 (platform.js): which platform teacher each site belongs to.
+  app.get("/api/admin/platform", requireAdmin, async (c) => c.json(await platformAdminView(c.env)));
+  app.put("/api/admin/platform/sites/:id", requireAdmin, async (c) => {
+    const site = await getSite(c.env, c.req.param("id"));
+    if (!site) return c.json({ error: "找不到這個網站。" }, 404);
+    const body = await c.req.json().catch(() => ({}));
+    await setPlatformEmail(c.env, site.id, body.email, c.get("user").email);
+    return c.json(await platformAdminView(c.env));
+  });
+  app.post("/api/admin/platform/test", requireAdmin, async (c) => {
+    const body = await c.req.json().catch(() => ({}));
+    return c.json(await testPlatform(c.env, body.email));
+  });
+
   app.put("/api/admin/ai/providers/:p", requireAdmin, async (c) => {
     const p = c.req.param("p");
     if (!PROVIDER_ENV[p]) throw new RepoError(404, "不認得這個 AI 公司。");
@@ -690,7 +709,11 @@ export function createApp({ fetchImpl = (...a) => fetch(...a) } = {}) {
     const site = c.get("site");
     if (!site.draft_commit || site.draft_commit === site.published_commit) return c.json({ commits: [], files: [] });
     const commits = [];
-    for (let id = site.draft_commit, n = 0; id && id !== site.published_commit && n < 100; n++) {
+    // The published version may sit beside the draft (研究平台同步 published a
+    // privacy removal alone, platform.js): then the walk stops at its parent.
+    const liveCommit = site.published_commit ? await getCommit(c.env, site.published_commit) : null;
+    const stops = new Set([site.published_commit, liveCommit?.parent_id].filter(Boolean));
+    for (let id = site.draft_commit, n = 0; id && !stops.has(id) && n < 100; n++) {
       const commit = await getCommit(c.env, id);
       if (!commit) break;
       commits.push({ id: commit.id, short: commit.id.slice(0, 7), author: commit.author, message: commit.message, at: commit.created_at, changed: commit.changed });
@@ -728,7 +751,9 @@ export function createApp({ fetchImpl = (...a) => fetch(...a) } = {}) {
   app.put("/api/sites/:id/lab", async (c) => {
     if (c.get("role") !== "editor") throw new RepoError(403, "只有老師可以改研究室檔案。");
     const body = await c.req.json().catch(() => ({}));
-    const profile = cleanProfile(body.profile);
+    // 主持人資料 comes from the research platform (platform.js), not this form: kept as it is.
+    const kept = (await labProfile(c.env, c.get("site").id)).teacher;
+    const profile = cleanProfile({ ...body.profile, teacher: kept });
     await setSetting(c.env, "lab:" + c.get("site").id, Object.keys(profile).length ? JSON.stringify(profile) : null, c.get("user").email);
     return c.json({ profile });
   });
@@ -1084,6 +1109,20 @@ export function createApp({ fetchImpl = (...a) => fetch(...a) } = {}) {
     return c.json({ settings: (await visitorSettings(c.env, site.id)).ask });
   });
 
+  // 從研究平台同步: the last runs, a preview of what would change, and applying it as a version.
+  app.get("/api/sites/:id/platform", async (c) => c.json(await platformView(c.env, c.get("site"))));
+  app.post("/api/sites/:id/platform/preview", async (c) => {
+    if (!platformAvailable(c.env)) throw new RepoError(404, "這個 LabSite 沒有接上研究平台。");
+    return c.json(await previewSync(c.env, c.get("site")));
+  });
+  app.post("/api/sites/:id/platform/sync", async (c) => {
+    if (!platformAvailable(c.env)) throw new RepoError(404, "這個 LabSite 沒有接上研究平台。");
+    if (c.get("role") !== "editor") throw new RepoError(403, "只有老師可以從研究平台同步。");
+    const result = await runSync(c.env, c.get("site"), { source: "manual", actor: c.get("user").email });
+    const fresh = await getSite(c.env, c.get("site").id);
+    return c.json({ ...result, site: siteView(c.env, fresh), platform: await platformView(c.env, fresh) });
+  });
+
   // 新論文自動上架: what the weekly check found; look now; done with these.
   app.get("/api/sites/:id/papers", async (c) => c.json(hasFeature(await planFor(c), "papers") ? await papersView(c.env, c.get("site").id) : { orcid: null, checkedAt: null, items: [] }));
   app.post("/api/sites/:id/papers/check", needFeature("papers"), async (c) => {
@@ -1232,6 +1271,9 @@ export function createApp({ fetchImpl = (...a) => fetch(...a) } = {}) {
 
   app.all("/api/*", (c) => c.json({ error: "沒有這個 API。" }, 404));
 
+  // 用研究平台登入 (platform.js): Cloudflare Access protects only this path.
+  app.get("/sso", (c) => ssoResponse(c.req.raw, c.env, fetchImpl));
+
   /* ------------------------------------------------------ the editor */
   app.all("*", (c) => (c.env.ASSETS ? c.env.ASSETS.fetch(c.req.raw) : c.text("LabSite Cloud API", 200)));
 
@@ -1249,7 +1291,8 @@ export const remote = createRemote();
 export default {
   fetch: (request, env, ctx) => app.fetch(request, env, ctx),
   // Every 10 minutes: 排程發布 (schedule.js). Hourly (minute 17) also: move
-  // sites off Google Sheets, apply one-off site fixes (patches.js), then back up to GitHub.
+  // sites off Google Sheets, apply one-off site fixes (patches.js), new papers
+  // from ORCID, 研究平台同步 (platform.js), then back up to GitHub.
   scheduled: (event, env, ctx) =>
     ctx.waitUntil(
       event.cron === "*/10 * * * *"
@@ -1259,6 +1302,7 @@ export default {
             .then(() => moveSitesOffSheets(env).catch(() => []))
             .then(() => applyPatches(env).catch(() => []))
             .then(() => checkAllPapers(env).catch(() => []))
+            .then(() => syncAllPlatform(env).catch(() => []))
             .then(() => purgeForms(env).catch(() => null))
             .then(() => backupAll(env)),
     ),
