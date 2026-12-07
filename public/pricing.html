@@ -150,6 +150,8 @@ details { border-bottom: 1px solid var(--line); padding: 12px 0; }
 summary { cursor: pointer; font-weight: 700; }
 details p { margin: 8px 0 0; color: var(--muted); }
 footer { margin-top: 56px; color: var(--muted); font-size: 0.9rem; }
+details a, footer a { color: inherit; text-underline-offset: 0.2em; }
+details a:focus-visible, footer a:focus-visible { outline: 3px solid currentColor; outline-offset: 3px; }
 
 @media (max-width: 900px) {
   .plans, .ai-math { grid-template-columns: 1fr; }
@@ -203,7 +205,7 @@ footer { margin-top: 56px; color: var(--muted); font-size: 0.9rem; }
     </section>
 
     <section class="plan featured" aria-labelledby="p-pro">
-      <span class="tag">多數研究室的選擇</span>
+      <span class="tag">建議方案</span>
       <h2 id="p-pro">PRO</h2>
       <p class="for">一位老師、一個研究室，學生一起維護網站。</p>
       <p class="price"><span class="num" data-month="NT$590" data-year="NT$492">NT$492</span><span class="per">／月</span></p>
@@ -334,19 +336,24 @@ footer { margin-top: 56px; color: var(--muted); font-size: 0.9rem; }
   </details>
   <details>
     <summary>我寫的內容會被拿去訓練 AI 嗎？</summary>
-    <p>不會。平台透過 Anthropic 的商業 API 使用 Claude，依其商業服務條款，送出的內容不會用來訓練模型。</p>
+    <p>平台預設使用 Claude，透過 Anthropic 的商業 API 送出；依其商業服務條款，這樣送出的內容預設不會用來訓練模型。如果管理者另外啟用了 GPT 或 Gemini，選用那些模型時，內容會送到 OpenAI 或 Google，依它們各自的 API 條款處理。不想外流的資料（例如未發表的研究資料、他人的個人資料）請不要交給 AI 功能。詳見<a href="/legal/privacy#processors">隱私權政策</a>。</p>
   </details>
   <details>
     <summary>「自己的網域」是什麼？要自己處理嗎？</summary>
-    <p>就是研究室自己的網址，例如 wanglab.com。Pro 以上的方案由我們代買、代設定，你只要告訴我們想要的名稱。網域費用含在方案裡（.com 等一般網域）；方案停止後，可以把網域轉移給你自己保管。</p>
+    <p>就是研究室自己的網址，例如 wanglab.com。Pro 以上的方案由我們代買、代設定，你只要告訴我們想要的名稱。網域費用含在方案裡（.com 等一般網域）；方案停止後，可以把網域轉移給你自己保管，之後的續約費用由你自行向註冊商支付；沒有要求轉移的網域，到期後不再續約。</p>
   </details>
   <details>
     <summary>可以中途升級或降級嗎？</summary>
     <p>可以，隨時調整，費用依剩下的天數計算。</p>
   </details>
+  <details>
+    <summary>可以取消或退款嗎？</summary>
+    <p>可以隨時取消，網站不會下線。公測期間不收費，所以目前沒有款項需要退。開始收費後預定的原則（例如第一次付款後 14 天內可全額退款）寫在<a href="/legal/refund">退款與取消說明</a>，正式收費前會公告定案的版本。</p>
+  </details>
 
   <footer>
     <p>價格皆為新臺幣、含稅。本頁為規劃中的方案（草稿），以正式公告為準。</p>
+    <p><a href="/legal/terms">服務條款</a>　<a href="/legal/privacy">隱私權政策</a>　<a href="/legal/refund">退款與取消說明</a></p>
   </footer>
 </div>
 <script>

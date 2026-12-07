@@ -10,6 +10,7 @@ import BackupSettings from "./BackupSettings";
 import PlatformSettings from "./PlatformSettings";
 import ModelSettings from "./ModelSettings";
 import RecentErrors from "./RecentErrors";
+import OperatorSettings from "./OperatorSettings";
 import { POINT_TABLE } from "../site/aiPoints.js";
 
 export default function AiSettings({ p, onBack, setConfirm }) {
@@ -211,6 +212,8 @@ export default function AiSettings({ p, onBack, setConfirm }) {
           <BackupSettings p={p} setConfirm={setConfirm} />
           <h2 className="settings-heading">研究平台</h2>
           <PlatformSettings p={p} />
+          <h2 className="settings-heading">營運者資訊與平台文件</h2>
+          <OperatorSettings p={p} />
           <h2 className="settings-heading">出問題時</h2>
           <RecentErrors p={p} />
           <div className="settings-notes">

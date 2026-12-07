@@ -75,7 +75,15 @@ const FORM_TEXT = {
 };
 
 // The form, for the page it belongs to. prefix: the site's path on this host.
-export function formHtml({ settings, siteName, lang, prefix, page }) {
+// 隱私權政策 (legal.js, on the editor host): linked wherever a visitor types something.
+export const privacyUrl = (env, lang = "zh") => {
+  const studio = String(env?.STUDIO_URL || "").trim().replace(/\/$/, "");
+  return /^https?:\/\//.test(studio) ? studio + "/legal/privacy" + (lang === "en" ? "#en" : "#visitors") : "";
+};
+const privacyLink = (url, lang) =>
+  url ? ` <a href="${esc(url)}" target="_blank" rel="noopener" style="color:inherit;text-decoration:underline">${lang === "en" ? "Privacy policy" : "隱私權政策"}</a>` : "";
+
+export function formHtml({ settings, siteName, lang, prefix, page, privacy = "" }) {
   const t = FORM_TEXT[lang === "en" ? "en" : "zh"];
   const field = "display:block;width:100%;box-sizing:border-box;margin-top:4px;padding:9px 11px;border:1px solid #9a9a96;border-radius:8px;background:#fff;color:#171717;font:inherit";
   const label = "display:block;margin:0 0 14px;font-weight:600";
@@ -91,7 +99,7 @@ export function formHtml({ settings, siteName, lang, prefix, page }) {
 <label style="${label}">${t.role}<select name="role" style="${field}">${t.roles.map((r) => `<option>${esc(r)}</option>`).join("")}</select></label>
 <label style="${label}">${t.message} <span aria-hidden="true">*</span><textarea name="message" required maxlength="2000" rows="5" style="${field}"></textarea></label>
 <div aria-hidden="true" style="position:absolute;left:-9999px;top:auto;width:1px;height:1px;overflow:hidden"><label>Website<input name="website" tabindex="-1" autocomplete="off"></label></div>
-<label style="display:flex;gap:10px;align-items:flex-start;margin:0 0 18px;font-size:.9em;line-height:1.6;color:#333"><input name="agree" type="checkbox" required style="margin-top:5px;flex:none;width:18px;height:18px"><span>${esc(t.agree(siteName))}</span></label>
+<label style="display:flex;gap:10px;align-items:flex-start;margin:0 0 18px;font-size:.9em;line-height:1.6;color:#333"><input name="agree" type="checkbox" required style="margin-top:5px;flex:none;width:18px;height:18px"><span>${esc(t.agree(siteName))}${privacyLink(privacy, lang)}</span></label>
 <button type="submit" style="padding:11px 28px;border:0;border-radius:8px;background:#171717;color:#fff;font:inherit;font-weight:700;cursor:pointer">${t.send}</button>
 <p role="status" aria-live="polite" style="margin:14px 0 0;font-weight:600"></p>
 </form>
@@ -143,7 +151,7 @@ const ASK_TEXT = {
 };
 
 // The floating window, for every page of the site.
-export function askHtml({ settings, lang, prefix }) {
+export function askHtml({ settings, lang, prefix, privacy = "" }) {
   const t = ASK_TEXT[lang === "en" ? "en" : "zh"];
   const hello = lang === "en" ? t.hello : settings.greeting || t.hello;
   const font = "font:15px/1.6 system-ui,-apple-system,'Noto Sans TC',sans-serif";
@@ -152,7 +160,7 @@ export function askHtml({ settings, lang, prefix }) {
 <section data-panel hidden role="dialog" aria-label="${esc(t.title)}" style="width:min(360px,calc(100vw - 32px));max-height:min(520px,calc(100vh - 32px));display:flex;flex-direction:column;border:1px solid #cfcfcb;border-radius:14px;background:#fff;box-shadow:0 12px 40px rgba(0,0,0,.28);overflow:hidden">
 <header style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 14px;background:#171717;color:#fff"><strong>${esc(t.title)}</strong><button type="button" data-close aria-label="${esc(t.close)}" style="border:0;background:none;color:#fff;font:inherit;font-size:20px;line-height:1;cursor:pointer;padding:2px 6px">×</button></header>
 <div data-log aria-live="polite" style="flex:1;overflow:auto;padding:12px 14px;display:flex;flex-direction:column;gap:8px"><p style="margin:0;padding:8px 12px;border-radius:10px;background:#f1f1ef">${esc(hello)}</p></div>
-<p style="margin:0;padding:0 14px 8px;font-size:12px;line-height:1.5;color:#555">${esc(t.hint)}</p>
+<p style="margin:0;padding:0 14px 8px;font-size:12px;line-height:1.5;color:#555">${esc(t.hint)}${privacyLink(privacy, lang)}</p>
 <form style="display:flex;gap:6px;padding:10px;border-top:1px solid #e2e2e0"><input name="q" required maxlength="300" autocomplete="off" aria-label="${esc(t.ph)}" placeholder="${esc(t.ph)}" style="flex:1;min-width:0;padding:9px 11px;border:1px solid #9a9a96;border-radius:8px;font:inherit;background:#fff;color:#171717"><button type="submit" style="padding:9px 14px;border:0;border-radius:8px;background:#171717;color:#fff;font:inherit;font-weight:700;cursor:pointer">${esc(t.send)}</button></form>
 </section>
 <script>(function(){var r=document.currentScript.parentNode,o=r.querySelector("[data-open]"),p=r.querySelector("[data-panel]"),l=r.querySelector("[data-log]"),f=r.querySelector("form"),i=f.elements.q,b=f.querySelector("button");p.style.display="none";function show(v){p.hidden=!v;p.style.display=v?"flex":"none";o.style.display=v?"none":"";o.setAttribute("aria-expanded",v?"true":"false");if(v){i.focus()}else{o.focus()}}o.addEventListener("click",function(){show(true)});r.querySelector("[data-close]").addEventListener("click",function(){show(false)});r.addEventListener("keydown",function(e){if(e.key==="Escape"&&!p.hidden){show(false)}});function say(t,me){var e=document.createElement("p");e.textContent=t;e.style.cssText="margin:0;padding:8px 12px;border-radius:10px;white-space:pre-wrap;overflow-wrap:anywhere;"+(me?"background:#171717;color:#fff;align-self:flex-end":"background:#f1f1ef");l.appendChild(e);l.scrollTop=l.scrollHeight;return e}f.addEventListener("submit",function(e){e.preventDefault();var q=i.value.trim();if(q.length<2){return}say(q,true);i.value="";b.disabled=true;var w=say(${JSON.stringify(t.wait)});fetch(${JSON.stringify(prefix + "_ask")},{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({q:q,lang:${JSON.stringify(lang === "en" ? "en" : "zh")}})}).then(function(x){return x.json()}).then(function(j){w.textContent=j.answer||j.error||${JSON.stringify(t.fail)}}).catch(function(){w.textContent=${JSON.stringify(t.fail)}}).then(function(){b.disabled=false;l.scrollTop=l.scrollHeight;i.focus()})})})();</script>

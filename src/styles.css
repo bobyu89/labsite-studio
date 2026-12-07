@@ -4071,6 +4071,13 @@ h3 {
   font-size: 14px;
   line-height: 1.8;
 }
+.legal-links {
+  max-width: 560px;
+  margin: 14px 0 0;
+  font-size: 14px;
+  line-height: 1.8;
+  color: var(--muted, #5b5852);
+}
 .password-nudge {
   display: flex;
   align-items: center;

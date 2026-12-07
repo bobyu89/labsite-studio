@@ -85,6 +85,8 @@ export function cloudApi(fetchImpl = (...a) => fetch(...a)) {
     logout: () => call("POST", "/logout", {}),
     createInvite: (email) => call("POST", "/invites", { email }),
     openInvites: () => call("GET", "/admin/invites"),
+    operator: () => call("GET", "/admin/operator"),
+    saveOperator: (operator) => call("PUT", "/admin/operator", operator),
     recentErrors: () => call("GET", "/admin/errors"),
     clearErrors: () => call("DELETE", "/admin/errors"),
     revokeInvite: (id) => call("DELETE", "/admin/invites/" + id),

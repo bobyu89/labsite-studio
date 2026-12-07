@@ -38,6 +38,7 @@ import { cleanProfile } from "../../src/site/labProfile.js";
 import { labProfile, labText } from "./lab.js";
 import { remoteEdit, remoteUndo, remotePublish } from "./remote.js";
 import { createRemote } from "./entry.js";
+import { legalPage, operatorOf, saveOperator } from "./legal.js";
 import { enc as utf8enc, dec as utf8dec } from "./bytes.js";
 import { adminOverview } from "./overview.js";
 import { crawlSite } from "./webText.js";
@@ -195,6 +196,13 @@ export function createApp({ fetchImpl = (...a) => fetch(...a) } = {}) {
   app.get("/api/where", async (c) => {
     if (Date.now() - whereCache.at > 60_000) whereCache = { at: Date.now(), relay: await relayWhere(c.env) };
     return c.json({ edge: c.req.raw.cf?.colo || null, relay: whereCache.relay });
+  });
+
+  // 隱私權政策、服務條款、退款說明 (legal.js): public pages, no sign-in.
+  app.get("/legal/:doc", async (c) => {
+    const html = legalPage(c.req.param("doc"), await operatorOf(c.env));
+    if (!html) return c.text("找不到這份文件。", 404);
+    return c.html(html, 200, { "Cache-Control": "public, max-age=300", "X-Content-Type-Options": "nosniff" });
   });
 
   /* ---------------------------------------------------------- auth */
@@ -429,6 +437,13 @@ export function createApp({ fetchImpl = (...a) => fetch(...a) } = {}) {
 
   // AI 助手設定. The key goes in and never comes back out: every reply
   // carries only its last four characters.
+  // 營運者資訊: who runs the platform, shown on the three /legal pages.
+  app.get("/api/admin/operator", requireAdmin, async (c) => c.json({ operator: await operatorOf(c.env) }));
+  app.put("/api/admin/operator", requireAdmin, async (c) => {
+    const body = await c.req.json().catch(() => ({}));
+    return c.json({ operator: await saveOperator(c.env, body, c.get("user").email) });
+  });
+
   app.get("/api/admin/errors", requireAdmin, async (c) => c.json({ errors: await recentErrors(c.env) }));
   app.delete("/api/admin/errors", requireAdmin, async (c) => {
     await clearErrors(c.env);

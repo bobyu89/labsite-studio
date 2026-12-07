@@ -37,8 +37,9 @@ enabled = true
 directory = "../dist"
 binding = "ASSETS"
 not_found_handling = "single-page-application"
-# /sso: 用研究平台登入 (src/platform.js) runs in the Worker, not the editor's files.
-run_worker_first = ["/api/*", "/sso"]
+# /sso: 用研究平台登入 (src/platform.js) and /legal/*: 平台文件 (src/legal.js) run in
+# the Worker, not the editor's files.
+run_worker_first = ["/api/*", "/sso", "/legal/*"]
 
 # 研究平台整合 (src/platform.js): the lab platform's Worker, over RPC
 # (env.LAB_PLATFORM.siteData(email)). No secret and no public endpoint: only
