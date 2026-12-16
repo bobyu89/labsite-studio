@@ -24,12 +24,11 @@ function dosDateTime(date) {
   return { time, day };
 }
 
-export function zip(files, date = new Date()) {
+function writer(date) {
   const { time, day } = dosDateTime(date);
-  const locals = [];
   const centrals = [];
   let offset = 0;
-  for (const f of files) {
+  function write(f) {
     const name = enc.encode(f.path);
     const data = f.bytes;
     const crc = crc32(data);
@@ -46,7 +45,6 @@ export function zip(files, date = new Date()) {
     lv.setUint32(22, data.length, true);
     lv.setUint16(26, name.length, true);
     local.set(name, 30);
-    locals.push(local, data);
 
     const central = new Uint8Array(46 + name.length);
     const cv = new DataView(central.buffer);
@@ -65,16 +63,50 @@ export function zip(files, date = new Date()) {
     central.set(name, 46);
     centrals.push(central);
     offset += local.length + data.length;
+    if (offset > 0xffffffff || centrals.length > 65534) throw new Error("網站已超過 ZIP 容量。");
+    return [local, data];
   }
-  const centralSize = centrals.reduce((n, c) => n + c.length, 0);
-  const end = new Uint8Array(22);
-  const ev = new DataView(end.buffer);
-  ev.setUint32(0, 0x06054b50, true);
-  ev.setUint16(8, files.length, true);
-  ev.setUint16(10, files.length, true);
-  ev.setUint32(12, centralSize, true);
-  ev.setUint32(16, offset, true);
-  const parts = [...locals, ...centrals, end];
+
+  function close(comment = "") {
+    const text = enc.encode(comment);
+    if (text.byteLength > 65535) throw new Error("版本資訊過長。");
+    const centralSize = centrals.reduce((n, c) => n + c.length, 0);
+    const end = new Uint8Array(22 + text.length);
+    const ev = new DataView(end.buffer);
+    ev.setUint32(0, 0x06054b50, true);
+    ev.setUint16(8, centrals.length, true);
+    ev.setUint16(10, centrals.length, true);
+    ev.setUint32(12, centralSize, true);
+    ev.setUint32(16, offset, true);
+    ev.setUint16(20, text.length, true);
+    end.set(text, 22);
+    return [...centrals, end];
+  }
+  return { write, close };
+}
+
+// Keep only the central directory and the current group of files in memory.
+// If reading fails, no directory is written and a verifier will reject the download.
+export function zipStream(files, date, comment) {
+  async function* parts() {
+    const archive = writer(date);
+    for await (const file of files) yield* archive.write(file);
+    yield* archive.close(comment);
+  }
+  const chunks = parts();
+  return new ReadableStream({
+    async pull(controller) {
+      const { value, done } = await chunks.next();
+      if (done) controller.close();
+      else controller.enqueue(value);
+    },
+    async cancel() { await chunks.return(); },
+  });
+}
+
+export function zip(files, date = new Date(), comment = "") {
+  const archive = writer(date);
+  const parts = [...files.flatMap(archive.write), ...archive.close(comment)];
   const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
   let at = 0;
   for (const p of parts) {

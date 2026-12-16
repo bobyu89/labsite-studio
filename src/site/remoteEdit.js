@@ -193,7 +193,7 @@ export function applyCards(cards, texts, { dataPath = "js/data.js" } = {}) {
 
 /* ------------------------------------------------------------- the answer */
 // What the teacher reads back, in plain text (LINE has no formatting).
-export function remoteSummary({ reply = "", pageLabel: page = "", applied = [], skipped = [], previewUrl = "", published = false }) {
+export function remoteSummary({ reply = "", pageLabel: page = "", applied = [], skipped = [], previewUrl = "", reviewInEditor = false, published = false }) {
   const out = [];
   if (reply) out.push(reply);
   if (applied.length) {
@@ -202,7 +202,7 @@ export function remoteSummary({ reply = "", pageLabel: page = "", applied = [], 
   if (skipped.length) out.push("沒有改的：\n" + skipped.map((x) => "・" + x.title + "：" + x.why).join("\n"));
   if (applied.length && !published) {
     if (previewUrl) out.push("預覽：" + previewUrl);
-    out.push("回「發布」就公開；回「還原」取消這次修改。");
+    out.push(reviewInEditor ? "請到編輯器核對所有修改後再發布。回「還原」只取消這次修改。" : "回「發布」就公開；回「還原」取消這次修改。");
   } else if (!applied.length && !skipped.length && page) out.push("（這次看的是「" + page + "」。要改別頁，請在開頭寫頁面名稱，例如「研究：把第一段改短」。）");
   return out.join("\n\n");
 }

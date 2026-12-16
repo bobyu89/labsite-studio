@@ -8,7 +8,7 @@ import { pageLabel } from "../hooks/useProject";
 const when = (t) => new Intl.DateTimeFormat("zh-TW", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }).format(t);
 
 export default function PublishSummary({ pending, unsaved = [], me, p }) {
-  if (pending === null) return <p className="small-note">（讀不到待發布的清單，仍可以發布。）</p>;
+  if (pending === null) return <p className="small-note">無法確認待發布的內容。請重新整理後再試。</p>;
   const byAuthor = new Map();
   for (const c of pending.commits) {
     if (!byAuthor.has(c.author)) byAuthor.set(c.author, []);
@@ -45,7 +45,7 @@ export default function PublishSummary({ pending, unsaved = [], me, p }) {
         </p>
       )}
       {pending.files.length > 0 && <p className="small-note">共 {pending.files.length} 個檔案會更新。</p>}
-      {p && pending.files.length > 0 && <SeeChanges p={p} files={pending.files} unsaved={unsaved.length > 0} />}
+      {p && pending.files.length > 0 && <SeeChanges p={p} expected={pending.expected} files={pending.files} unsaved={unsaved.length > 0} />}
     </div>
   );
 }
@@ -73,7 +73,7 @@ function TypoAsk({ pages, onTypos }) {
 }
 
 export function PublishChecks({ checks, onOpen, typoPages, onTypos }) {
-  if (checks === null) return <p className="small-note">（發布前檢查沒有完成，仍可以發布。）</p>;
+  if (checks === null) return <p className="small-note">部分檔案讀取失敗，沒有完成發布前檢查。請重新整理並再次確認。</p>;
   if (!checks.length)
     return (
       <>
@@ -125,7 +125,7 @@ export function PublishChecks({ checks, onOpen, typoPages, onTypos }) {
 }
 
 // 看改了什麼 in the 發布 dialog: the saved changes against the live site.
-function SeeChanges({ p, files, unsaved }) {
+function SeeChanges({ p, expected, files, unsaved }) {
   const [open, setOpen] = useState(false);
   return (
     <div className="publish-diff">
@@ -134,8 +134,8 @@ function SeeChanges({ p, files, unsaved }) {
       </button>
       {open && (
         <>
-          {unsaved && <p className="small-note">還沒保存的修改不在這裡，發布時會一起存好。</p>}
-          <DiffView p={p} from="published" to="draft" files={files} />
+          {unsaved && <p className="small-note">此處只顯示已保存版本。</p>}
+          <DiffView p={p} from={expected?.published} to={expected?.draft} files={files} />
         </>
       )}
     </div>

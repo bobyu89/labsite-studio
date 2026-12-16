@@ -74,6 +74,7 @@ export async function loadTree(env, id) {
   if (treeCache.has(id)) return new Map(treeCache.get(id));
   const row = await env.DB.prepare("SELECT entries FROM trees WHERE id = ?").bind(id).first();
   if (!row) throw new RepoError(500, "找不到版本資料 " + id.slice(0, 7));
+  if ((await sha256Hex(enc.encode(row.entries))) !== id) throw new RepoError(500, "版本清單校驗失敗，未變更網站。");
   const map = new Map(JSON.parse(row.entries).map(([path, hash, size]) => [path, { hash, size }]));
   if (treeCache.size >= TREE_CACHE_MAX) treeCache.delete(treeCache.keys().next().value);
   treeCache.set(id, map);
@@ -126,11 +127,12 @@ export const AUTOSAVE_RUN_MS = 2 * 3600 * 1000;
 // it: the new version takes that one's parent, and the replaced row is
 // removed once the draft has moved. A version that is published or already
 // backed up to GitHub is never replaced.
-async function advanceDraft(env, siteId, { author, message, now, auto = false }, build) {
+async function advanceDraft(env, siteId, { author, message, now, auto = false, expectedDraft, platformSync }, build) {
   for (let attempt = 0; attempt < 5; attempt++) {
     const site = await getSite(env, siteId);
     if (!site) throw new RepoError(404, "找不到這個網站。");
     const head = site.draft_commit;
+    if (expectedDraft !== undefined && head !== expectedDraft) throw newerVersion();
     const headCommit = head ? await getCommit(env, head) : null;
     const before = await loadTree(env, headCommit ? headCommit.tree_id : null);
     const after = await build(new Map(before), head);
@@ -156,21 +158,33 @@ async function advanceDraft(env, siteId, { author, message, now, auto = false },
       env.DB.prepare(
         "INSERT INTO commits (id, site_id, parent_id, tree_id, author, message, changed, created_at, auto_since) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
       ).bind(id, siteId, parent, treeId, author, message, JSON.stringify(changed), at, auto ? (replace ? headCommit.auto_since : at) : null),
-      env.DB.prepare("UPDATE sites SET draft_commit = ? WHERE id = ? AND draft_commit IS ?").bind(id, siteId, head),
+      platformSync
+        ? env.DB.prepare(`UPDATE sites SET draft_commit=? WHERE id=? AND draft_commit IS ?
+            AND (SELECT value FROM settings WHERE key=?)=?`)
+          .bind(id, siteId, head, platformSync.lease.key, platformSync.lease.token)
+        : env.DB.prepare("UPDATE sites SET draft_commit = ? WHERE id = ? AND draft_commit IS ?").bind(id, siteId, head),
     ];
+    // A new public-facing record must never land in the draft without the index needed to remove it.
+    if (platformSync) statements.push(env.DB.prepare(`INSERT INTO settings(key,value,updated_at,updated_by)
+      SELECT ?,?,?,? WHERE changes()=1
+      ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at,updated_by=excluded.updated_by`)
+      .bind("platform-map:"+siteId,platformSync.map,at,author));
     if (replace)
       statements.push(
-        env.DB.prepare("DELETE FROM commits WHERE id = ? AND EXISTS (SELECT 1 FROM sites WHERE id = ? AND draft_commit = ?)").bind(head, siteId, id),
+        env.DB.prepare(`DELETE FROM commits WHERE id = ? AND EXISTS (SELECT 1 FROM sites WHERE id = ? AND draft_commit = ?
+          AND published_commit IS NOT commits.id AND backup_commit IS NOT commits.id)
+          AND NOT EXISTS (SELECT 1 FROM events WHERE commit_id = commits.id)`).bind(head, siteId, id),
       );
     const [, update] = await env.DB.batch(statements);
     if (update.meta.changes === 1) return { commit: await getCommit(env, id), changed, noop: false };
+    if (platformSync) throw newerVersion();
   }
   throw new RepoError(503, "目前太多人同時保存，請再試一次。");
 }
 
 // files: [{ path, bytes } | { path, delete: true }]
 // base:  { [path]: hash | null } — what the editor loaded; null means "did not exist".
-export async function commitChanges(env, siteId, { files, base = {}, author, message, now, auto = false }) {
+export async function commitChanges(env, siteId, { files, base = {}, author, message, now, auto = false, expectedDraft, platformSync }) {
   if (!Array.isArray(files) || !files.length) throw new RepoError(400, "沒有要保存的檔案。");
   const prepared = [];
   for (const f of files) {
@@ -179,7 +193,7 @@ export async function commitChanges(env, siteId, { files, base = {}, author, mes
     else prepared.push({ path, ...(await putBlob(env, f.bytes)) });
   }
   const expected = new Map(Object.entries(base).map(([p, h]) => [cleanPath(p), h ?? null]));
-  return advanceDraft(env, siteId, { author, message, now, auto }, (tree) => {
+  return advanceDraft(env, siteId, { author, message, now, auto, expectedDraft, platformSync }, (tree) => {
     const conflicts = [];
     for (const f of prepared) {
       if (!expected.has(f.path)) continue;
@@ -223,26 +237,129 @@ export async function sideCommit(env, siteId, parentId, { files, author, message
   return getCommit(env, id);
 }
 
-export async function restoreCommit(env, siteId, commitId, { author, now }) {
+const newerVersion = () => new RepoError(409, "版本已改變，請重新整理並確認最新內容。這次沒有變更網站。");
+export const expectedVersion = (site) => ({ draft: site.draft_commit, published: site.published_commit });
+export function checkVersion(site, expected) {
+  if (expected !== undefined && (!expected || expected.draft !== site.draft_commit || expected.published !== site.published_commit)) throw newerVersion();
+}
+
+/** Versioned HTTP actions require the exact pair read from /pending.
+ * Internal system jobs can pass their own freshly selected site to publish(). */
+export function requireVersion(site, expected) {
+  if (!expected?.draft) throw new RepoError(409, "請重新確認草稿與公開版本。這次沒有變更網站。");
+  checkVersion(site, expected);
+}
+
+// Update review/scheduling state and write its event together. Never acknowledge a stale pointer,
+// a replaced request or a withdrawn role. The value guard is optional for a brand new request.
+export async function saveReleaseSetting(env, site, { key, value, previous, actor, kind, detail, editor = true, now = Date.now() }) {
+  const guard = ["s.id = ?", "s.draft_commit IS ?", "s.published_commit IS ?"];
+  const args = [site.id, site.draft_commit, site.published_commit];
+  if (previous !== undefined) {
+    guard.push("(SELECT value FROM settings WHERE key = ?) IS ?");
+    args.push(key, previous);
+  }
+  if (!isAdmin(env, actor)) {
+    guard.push(`EXISTS (SELECT 1 FROM members m WHERE m.site_id = s.id AND m.email = ?${editor ? " AND m.role = 'editor'" : ""})`);
+    args.push(actor.toLowerCase());
+  }
+  const siteGuard = " FROM sites s WHERE " + guard.join(" AND ");
+  const write = value === null
+    ? env.DB.prepare("DELETE FROM settings WHERE key=? AND EXISTS (SELECT 1" + siteGuard + ")").bind(key, ...args)
+    : env.DB.prepare("INSERT INTO settings (key,value,updated_at,updated_by) SELECT ?,?,?,?" + siteGuard +
+      " ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at, updated_by=excluded.updated_by")
+      .bind(key, JSON.stringify(value), now, actor, ...args);
+  const [updated] = await env.DB.batch([write,
+    env.DB.prepare("INSERT INTO events (site_id,kind,commit_id,actor,detail,created_at) SELECT ?,?,?,?,?,? WHERE changes()=1")
+      .bind(site.id, kind, site.draft_commit, actor, detail ?? null, now),
+  ]);
+  if (updated.meta.changes !== 1) throw newerVersion();
+}
+
+// D1 sites store many small files. Check every referenced byte in bounded groups
+// so a missing photo or truncated document never silently passes a release.
+export async function* verifiedFiles(env, tree) {
+  if (!tree.has("index.html")) throw new RepoError(409, "找不到首頁 index.html，未變更網站。請先補回首頁。");
+  const store = blobStore(env);
+  const items = [...tree];
+  for (let start = 0; start < items.length;) {
+    let end = start;
+    let size = 0;
+    while (end < items.length && end - start < 48 && size + items[end][1].size <= 2 * 1024 * 1024) {
+      size += items[end++][1].size;
+    }
+    if (end === start) end++;
+    const group = items.slice(start, end);
+    const batch = store.group && group.length > 1 ? await store.group(group) : null;
+    for (const [path, entry] of group) {
+      const bytes = batch ? batch.get(entry.hash) : await store.get(entry.hash);
+      if (!bytes || bytes.byteLength !== entry.size || (path === "index.html" && !bytes.length) ||
+          (await sha256Hex(bytes)) !== entry.hash) {
+        const file = path === "index.html" ? "首頁檔案" : "檔案「" + path + "」";
+        throw new RepoError(409, file + "遺失、空白或校驗失敗，未變更網站。請先檢查備份。");
+      }
+      yield { path, bytes };
+    }
+    start = end;
+  }
+}
+
+export async function checkContents(env, tree) {
+  for await (const file of verifiedFiles(env, tree)) {
+    // Discard each checked group before the next is read.
+  }
+}
+
+export async function restoreCommit(env, siteId, commitId, { author, now, expectedDraft }) {
+  const before = await getSite(env, siteId);
+  if (!before) throw new RepoError(404, "找不到這個網站。");
   const { commit, tree } = await commitTree(env, siteId, commitId);
+  await checkContents(env, tree);
   const result = await advanceDraft(
     env,
     siteId,
-    { author, message: `還原到 ${commit.id.slice(0, 7)}（${commit.message}）`, now },
+    { author, message: `還原到 ${commit.id.slice(0, 7)}（${commit.message}）`, now, expectedDraft: expectedDraft ?? before.draft_commit },
     () => tree,
   );
   await logEvent(env, siteId, "restore", result.commit?.id, author, commit.id, now);
   return result;
 }
 
-export async function publish(env, siteId, commitId, { actor, now }) {
+export async function publish(env, siteId, commitId, { actor, now, expected, schedule, clearRequests = false, editor }) {
   const site = await getSite(env, siteId);
   if (!site) throw new RepoError(404, "找不到這個網站。");
   const id = commitId || site.draft_commit;
   if (!id) throw new RepoError(400, "這個網站還沒有任何版本。");
-  await commitTree(env, siteId, id); // must belong to this site
-  await env.DB.prepare("UPDATE sites SET published_commit = ? WHERE id = ?").bind(id, siteId).run();
-  await logEvent(env, siteId, "publish", id, actor, null, now);
+  checkVersion(site, expected);
+  const { tree } = await commitTree(env, siteId, id);
+  await checkContents(env, tree);
+  const privacyKey="platform-withdrawn:"+siteId;
+  const privacy=(await getSettings(env,[privacyKey]))[privacyKey] ?? null;
+  if (privacy) {
+    const {assertPublishable}=await import("./platform-privacy.js");
+    await assertPublishable(env,tree,privacy);
+  }
+  // Compare both pointers, approval, and current role in the write itself. The event and cleanup commit together.
+  const guard = ["id = ?", "draft_commit IS ?", "published_commit IS ?", "EXISTS (SELECT 1 FROM commits c WHERE c.site_id = sites.id AND c.id = ?)"];
+  guard.push("(SELECT value FROM settings WHERE key=?) IS ?");
+  const args = [id, siteId, site.draft_commit, site.published_commit, id, privacyKey,privacy];
+  if (schedule !== undefined) {
+    guard.push("EXISTS (SELECT 1 FROM settings WHERE key = ? AND value = ?)");
+    args.push("schedule:" + siteId, schedule);
+  }
+  if (editor && !isAdmin(env,editor)) {
+    guard.push("EXISTS (SELECT 1 FROM members m WHERE m.site_id = sites.id AND m.email = ? AND m.role = 'editor')");
+    args.push(editor.toLowerCase());
+  }
+  const batch = [
+    env.DB.prepare("UPDATE sites SET published_commit = ? WHERE " + guard.join(" AND ")).bind(...args),
+    env.DB.prepare("INSERT INTO events(site_id,kind,commit_id,actor,created_at) SELECT ?, 'publish', ?, ?, ? WHERE changes() = 1")
+      .bind(siteId, id, actor, now ?? Date.now()),
+  ];
+  if (clearRequests) batch.push(env.DB.prepare("DELETE FROM settings WHERE key IN (?,?) AND changes() = 1")
+    .bind("schedule:" + siteId,"review:" + siteId));
+  const [updated] = await env.DB.batch(batch);
+  if (updated.meta.changes !== 1) throw newerVersion();
   return getSite(env, siteId);
 }
 
@@ -273,12 +390,11 @@ export async function createSite(env, { slug, name, files, author, message, gith
     .bind(id, s, String(name || s).slice(0, 80), githubRepo || null, githubBranch || null, at)
     .run();
   const { commit } = await commitChanges(env, id, { files, author, message, now: at });
-  // An imported site is already live elsewhere and already on GitHub; a site
-  // made from a template stays unpublished until the lab presses 發布.
+  // An import establishes a source baseline only. Private backup needs separate verification.
   await env.DB.prepare(
     "UPDATE sites SET published_commit = ?, backup_commit = ?, backup_status = ?, backup_at = ? WHERE id = ?",
   )
-    .bind(live ? commit.id : null, githubRepo ? commit.id : null, githubRepo ? "ok" : null, githubRepo ? at : null, id)
+    .bind(live ? commit.id : null, githubRepo ? commit.id : null, githubRepo ? "pending" : null, null, id)
     .run();
   await logEvent(env, id, "import", commit.id, author, source || githubRepo || null, at);
   return getSite(env, id);
@@ -309,7 +425,7 @@ export async function roleOf(env, site, email) {
   const row = await env.DB.prepare("SELECT role FROM members WHERE site_id = ? AND email = ?")
     .bind(site.id, String(email).toLowerCase())
     .first();
-  return row ? (ROLES.includes(row.role) ? row.role : "editor") : null;
+  return row && ROLES.includes(row.role) ? row.role : null;
 }
 
 export async function sitesFor(env, email) {

@@ -31,7 +31,7 @@ export function scriptedFetch(routes) {
         const r = typeof reply === "function" ? await reply(u, init) : reply;
         const status = r.status || 200;
         if (r.body !== undefined) return new Response(r.body, { status, headers: r.headers });
-        return new Response(JSON.stringify(r.json ?? {}), { status, headers: { "Content-Type": "application/json" } });
+        return new Response(JSON.stringify(r.json ?? {}), { status, headers: { "Content-Type": "application/json", ...r.headers } });
       }
     }
     return new Response(JSON.stringify({ message: "no route: " + u }), { status: 404 });

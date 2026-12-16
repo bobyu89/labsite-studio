@@ -3,23 +3,36 @@ name: GitHub source end-to-end
 # Runs the real-repository test in tests/e2e-github.test.js. Needs two
 # repository secrets: LABSITE_E2E_TOKEN (fine-grained token, Contents:
 # read/write on the fixture repo only) and LABSITE_E2E_REPO (owner/name of a
-# throwaway repo). Without them the test is skipped and the job still passes.
+# throwaway repo). Report missing configuration separately from an actual test.
 on:
   workflow_dispatch:
   schedule:
     - cron: "0 1 * * 1" # Mondays 09:00 Taipei
 
+permissions:
+  contents: read
+
 jobs:
   e2e:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
         with:
-          node-version: 22
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
           cache: npm
       - run: npm ci
-      - run: npm run test:e2e
+      - name: Check fixture and run the real GitHub test
+        run: |
+          if [ -z "$LABSITE_E2E_TOKEN" ] || [ -z "$LABSITE_E2E_REPO" ]; then
+            echo "::warning::GitHub test skipped. Configure both credentials for a dedicated fixture repository."
+            echo "Skipped the real GitHub write test because its fixture is not configured." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          npm run test:e2e
         env:
           LABSITE_E2E_TOKEN: ${{ secrets.LABSITE_E2E_TOKEN }}
           LABSITE_E2E_REPO: ${{ secrets.LABSITE_E2E_REPO }}

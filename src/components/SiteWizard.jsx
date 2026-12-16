@@ -244,7 +244,7 @@ export default function SiteWizard({ p, open, onClose, startPack = null }) {
           </div>
         )}
         <div className={"wizard-body" + (step > 0 ? " with-preview" : "")}>
-          <div className="wizard-main">
+          <div key={step} className="wizard-main">
             {step === 0 && (
               <div className="wizard-form">
                 <p className="wizard-hint">先告訴 AI 這個研究室是誰、在做什麼、網站要給誰看。寫得越具體，規劃和文字越貼近你；沒寫到的事 AI 不會自己編。</p>

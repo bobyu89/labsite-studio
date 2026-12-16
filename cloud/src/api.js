@@ -24,13 +24,15 @@ import {
 } from "./sessions.js";
 import { fromBase64, enc } from "./bytes.js";
 import { contentType } from "./mime.js";
-import { zip } from "./zip.js";
-import { fetchRepoFiles, backupToGitHub, backupAll, parseRepo, githubToken, testGithubToken, backupAdminView, saveGithubToken } from "./github.js";
+import { zip, zipStream } from "./zip.js";
+import { runMaintenance } from "./maintenance.js";
+import { fetchRepoFiles, backupToGitHub, backupAll, backupState, parseRepo, githubToken, testGithubToken, backupAdminView, saveGithubToken } from "./github.js";
 import { moveSitesOffSheets } from "./sheets.js";
 import { applyPatches } from "./patches.js";
 import { lookupReference, lookupOrcid, searchByTitle } from "./lookup.js";
 import { parseOrcid } from "../../src/site/bibImport.js";
 import { checkLinks } from "./links.js";
+import { requireVersion, saveReleaseSetting, expectedVersion } from "./repo.js";
 import { setSchedule, cancelSchedule, runSchedules } from "./schedule.js";
 import { templateFiles, personalize, applySkin } from "./templates.js";
 import { buildWizardSite } from "../../src/site/wizard.js";
@@ -62,7 +64,7 @@ import {
   getSite,
   resolveRef,
   blobStream,
-  getBlob,
+  verifiedFiles,
   commitChanges,
   restoreCommit,
   publish,
@@ -116,7 +118,7 @@ export const siteView = (env, s) => ({
   unpublished: !!s.draft_commit && s.draft_commit !== s.published_commit,
   url: publicUrl(env, s.slug),
   github: s.github_repo,
-  backup: { status: s.backup_status, error: s.backup_error, at: s.backup_at },
+  backup: { status: backupState(env,s), error: s.backup_error, at: s.backup_at },
 });
 
 // Applies the wizard's choices to template files (bytes ↔ text for the text ones).
@@ -141,6 +143,7 @@ const commitView = (c, site) =>
   c && {
     id: c.id,
     short: c.id.slice(0, 7),
+    tree: c.tree_id,
     parent: c.parent_id,
     author: c.author,
     message: c.message,
@@ -480,7 +483,7 @@ export function createApp({ fetchImpl = (...a) => fetch(...a) } = {}) {
     return c.json(await testGithubToken(c.env, body.token, fetchImpl));
   });
   app.post("/api/admin/backup/run", requireAdmin, async (c) => {
-    const done = await backupAll(c.env, fetchImpl);
+    const done = await backupAll(c.env, fetchImpl,{verify:true});
     return c.json({ done, view: await backupAdminView(c.env) });
   });
 
@@ -492,7 +495,7 @@ export function createApp({ fetchImpl = (...a) => fetch(...a) } = {}) {
     const site = await getSite(c.env, c.req.param("id"));
     if (!site) return c.json({ error: "找不到這個網站。" }, 404);
     const body = await c.req.json().catch(() => ({}));
-    await setPlatformEmail(c.env, site.id, body.email, c.get("user").email);
+    await setPlatformEmail(c.env, site.id, body?.email, c.get("user").email, Date.now(), body?.previous);
     return c.json(await platformAdminView(c.env));
   });
   app.post("/api/admin/platform/test", requireAdmin, async (c) => {
@@ -707,7 +710,7 @@ export function createApp({ fetchImpl = (...a) => fetch(...a) } = {}) {
   // (newest first, who made them and what they changed) and the files that differ.
   app.get("/api/sites/:id/pending", async (c) => {
     const site = c.get("site");
-    if (!site.draft_commit || site.draft_commit === site.published_commit) return c.json({ commits: [], files: [] });
+    if (!site.draft_commit || site.draft_commit === site.published_commit) return c.json({ commits: [], files: [], expected: expectedVersion(site) });
     const commits = [];
     // The published version may sit beside the draft (研究平台同步 published a
     // privacy removal alone, platform.js): then the walk stops at its parent.
@@ -722,16 +725,19 @@ export function createApp({ fetchImpl = (...a) => fetch(...a) } = {}) {
     const draft = await getCommit(c.env, site.draft_commit);
     const live = site.published_commit ? await getCommit(c.env, site.published_commit) : null;
     const files = diffTrees(await loadTree(c.env, live?.tree_id), await loadTree(c.env, draft.tree_id));
-    return c.json({ commits, files });
+    return c.json({ commits, files, expected: expectedVersion(site) });
   });
 
   app.post("/api/sites/:id/publish", async (c) => {
     const site = c.get("site");
     if (c.get("role") !== "editor") throw new RepoError(403, "這個網站要由老師核准後發布。請按「請老師發布」。");
-    const body = await c.req.json().catch(() => ({}));
-    await publish(c.env, site.id, body.commit, { actor: c.get("user").email });
-    await setSetting(c.env, "review:" + site.id, null);
-    await setSetting(c.env, "schedule:" + site.id, null);
+    const body = await c.req.json().catch(() => null);
+    if (!body || Array.isArray(body) || typeof body !== "object" || (body.commit != null && typeof body.commit !== "string"))
+      throw new RepoError(400, "請重新確認發布版本。");
+    requireVersion(site, body?.expected);
+    if (body.commit != null && body.commit !== site.draft_commit) throw new RepoError(409, "這不是剛才確認的草稿。請重新確認要發布的內容。");
+    const editor = c.get("user").email;
+    await publish(c.env, site.id, body.commit, { actor: editor, editor, expected: expectedVersion(site), clearRequests:true });
     const inline = later(c, backupToGitHub(c.env, site.id, fetchImpl));
     if (inline) await inline;
     return c.json({ site: siteView(c.env, await getSite(c.env, site.id)) });
@@ -740,8 +746,9 @@ export function createApp({ fetchImpl = (...a) => fetch(...a) } = {}) {
   app.post("/api/sites/:id/restore", async (c) => {
     const site = c.get("site");
     const body = await c.req.json().catch(() => ({}));
-    if (!body.commit) throw new RepoError(400, "請指定要還原的版本。");
-    const result = await restoreCommit(c.env, site.id, body.commit, { author: c.get("user").email });
+    if (typeof body?.commit !== 'string' || !body.commit) throw new RepoError(400, "請指定要還原的版本。");
+    requireVersion(site, body?.expected);
+    const result = await restoreCommit(c.env, site.id, body.commit, { author: c.get("user").email, expectedDraft:site.draft_commit });
     const fresh = await getSite(c.env, site.id);
     return c.json({ commit: commitView(result.commit, fresh), changed: result.changed, noop: result.noop, site: siteView(c.env, fresh) });
   });
@@ -838,21 +845,26 @@ export function createApp({ fetchImpl = (...a) => fetch(...a) } = {}) {
     const site = c.get("site");
     const body = await c.req.json().catch(() => ({}));
     if (!site.draft_commit || site.draft_commit === site.published_commit) throw new RepoError(400, "沒有還沒發布的修改。");
-    const review = { status: "waiting", by: c.get("user").email, note: String(body.note || "").slice(0, 500), at: Date.now(), draft: site.draft_commit };
-    await setSetting(c.env, "review:" + site.id, JSON.stringify(review), c.get("user").email);
-    await logEvent(c.env, site.id, "review_request", site.draft_commit, c.get("user").email, review.note);
+    requireVersion(site, body?.expected);
+    const review = { id: crypto.randomUUID(), status: "waiting", by: c.get("user").email, note: String(body.note || "").slice(0, 500), at: Date.now(), draft: site.draft_commit };
+    await saveReleaseSetting(c.env, site, {
+      key: "review:" + site.id, value: review, actor: review.by, kind: "review_request", detail: review.note, editor: false,
+    });
     return c.json({ review });
   });
   app.post("/api/sites/:id/review/return", async (c) => {
     const site = c.get("site");
     if (c.get("role") !== "editor") throw new RepoError(403, "只有老師可以退回。");
     const key = "review:" + site.id;
-    const current = JSON.parse((await getSettings(c.env, [key]))[key] || "null");
-    if (!current) throw new RepoError(404, "沒有等待核准的修改。");
+    const previous = (await getSettings(c.env, [key]))[key];
+    const current = JSON.parse(previous || "null");
+    if (!current || current.status !== "waiting") throw new RepoError(404, "沒有等待核准的修改。");
     const body = await c.req.json().catch(() => ({}));
+    if (body?.review !== (current.id ?? current.at)) throw new RepoError(409, "請求已變更，請重新確認要回覆的版本。");
     const review = { ...current, status: "returned", reply: String(body.note || "").slice(0, 500), replyBy: c.get("user").email, replyAt: Date.now() };
-    await setSetting(c.env, key, JSON.stringify(review), c.get("user").email);
-    await logEvent(c.env, site.id, "review_return", site.draft_commit, c.get("user").email, review.reply);
+    await saveReleaseSetting(c.env, site, {
+      key, value: review, previous, actor: review.replyBy, kind: "review_return", detail: review.reply,
+    });
     return c.json({ review });
   });
 
@@ -860,11 +872,13 @@ export function createApp({ fetchImpl = (...a) => fetch(...a) } = {}) {
   app.put("/api/sites/:id/schedule", needFeature("schedule"), async (c) => {
     if (c.get("role") !== "editor") throw new RepoError(403, "這個網站要由老師核准後發布。");
     const body = await c.req.json().catch(() => ({}));
+    requireVersion(c.get("site"), body?.expected);
     return c.json({ schedule: await setSchedule(c.env, c.get("site"), body.at, c.get("user").email) });
   });
   app.delete("/api/sites/:id/schedule", async (c) => {
     if (c.get("role") !== "editor") throw new RepoError(403, "只有老師可以取消預約。");
-    await cancelSchedule(c.env, c.get("site"), c.get("user").email);
+    const body = await c.req.json().catch(() => null);
+    await cancelSchedule(c.env, c.get("site"), c.get("user").email, Date.now(), body?.schedule ?? null);
     return c.json({ schedule: null });
   });
 
@@ -927,14 +941,21 @@ export function createApp({ fetchImpl = (...a) => fetch(...a) } = {}) {
     const site = c.get("site");
     if (!site.draft_commit) throw new RepoError(400, "這個網站還沒有任何版本。");
     const body = await c.req.json().catch(() => ({}));
-    const days = Math.min(Math.max(Math.round(Number(body.days) || 7), 1), 30);
+    const privacyKey = "platform-withdrawn:" + site.id;
+    const rules = (await getSettings(c.env,[privacyKey]))[privacyKey] ?? null;
+    if (rules) {
+      const { assertPublishable } = await import("./platform.js");
+      await assertPublishable(c.env, (await resolveRef(c.env,site,"draft")).tree, rules);
+    }
+    const days = Math.min(Math.max(Math.round(Number(body?.days) || 7), 1), 30);
     const bytes = crypto.getRandomValues(new Uint8Array(18));
     const token = btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
     const now = Date.now();
-    const row = { token, site_id: site.id, commit_id: body.snapshot ? site.draft_commit : null, created_by: c.get("user").email, created_at: now, expires_at: now + days * 86400000 };
-    await c.env.DB.prepare("INSERT INTO preview_links (token, site_id, commit_id, created_by, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)")
-      .bind(row.token, row.site_id, row.commit_id, row.created_by, row.created_at, row.expires_at)
-      .run();
+    const row = { token, site_id: site.id, commit_id: body?.snapshot === false ? null : site.draft_commit, created_by: c.get("user").email, created_at: now, expires_at: now + days * 86400000 };
+    const saved = await c.env.DB.prepare(`INSERT INTO preview_links (token,site_id,commit_id,created_by,created_at,expires_at)
+      SELECT ?,?,?,?,?,? FROM sites WHERE id=? AND draft_commit=? AND (SELECT value FROM settings WHERE key=?) IS ?`)
+      .bind(row.token,row.site_id,row.commit_id,row.created_by,row.created_at,row.expires_at,site.id,site.draft_commit,privacyKey,rules).run();
+    if (!saved.meta.changes) throw new RepoError(409,"版本或公開名單已變更，請重新預覽。");
     await logEvent(c.env, site.id, "preview_link", row.commit_id, row.created_by, `${days} 天`);
     return c.json({ link: linkView(c.env, site, row) }, 201);
   });
@@ -1175,14 +1196,26 @@ export function createApp({ fetchImpl = (...a) => fetch(...a) } = {}) {
 
   app.get("/api/sites/:id/export", async (c) => {
     const site = c.get("site");
-    const { commit, tree } = await resolveRef(c.env, site, c.req.query("ref") || "draft");
-    const files = [];
-    for (const [path, e] of tree) files.push({ path, bytes: await getBlob(c.env, e.hash) });
-    const name = `${site.slug}-${commit ? commit.id.slice(0, 7) : "empty"}.zip`;
-    return new Response(zip(files), {
+    const ref = c.req.query("ref") || "draft";
+    const { commit, tree } = await resolveRef(c.env, site, ref);
+    if (!commit || !tree.size) throw new RepoError(404, "這個版本沒有可下載的內容。");
+    const name = `${site.slug}-${commit.id.slice(0, 7)}.zip`;
+    const now = new Date();
+    // A ZIP comment keeps the normal static site file set identical. Only the
+    // server's immutable tree id is trusted for a match, never a user-supplied hash.
+    const comment = JSON.stringify({
+      format: "LabSite/1", site: site.slug, commit: commit.id, tree: commit.tree_id,
+      published: commit.id === site.published_commit, exportedAt: now.toISOString(),
+    });
+    const files = verifiedFiles(c.env, tree);
+    const large = [...tree.values()].reduce((n, entry) => n + entry.size, 0) > 12 * 1024 * 1024;
+    const body = large ? zipStream(files, now, comment) : zip(await Array.fromAsync(files), now, comment);
+    return new Response(body, {
       headers: {
         "Content-Type": "application/zip",
         "Content-Disposition": `attachment; filename="${name}"`,
+        "X-LabSite-Tree": commit.tree_id,
+        "Cache-Control": "private, no-store",
       },
     });
   });
@@ -1293,17 +1326,18 @@ export default {
   // Every 10 minutes: 排程發布 (schedule.js). Hourly (minute 17) also: move
   // sites off Google Sheets, apply one-off site fixes (patches.js), new papers
   // from ORCID, 研究平台同步 (platform.js), then back up to GitHub.
-  scheduled: (event, env, ctx) =>
-    ctx.waitUntil(
-      event.cron === "*/10 * * * *"
-        ? runSchedules(env).catch(() => [])
-        : runSchedules(env)
-            .catch(() => [])
-            .then(() => moveSitesOffSheets(env).catch(() => []))
-            .then(() => applyPatches(env).catch(() => []))
-            .then(() => checkAllPapers(env).catch(() => []))
-            .then(() => syncAllPlatform(env).catch(() => []))
-            .then(() => purgeForms(env).catch(() => null))
-            .then(() => backupAll(env)),
-    ),
+  scheduled(event, env, ctx) {
+    const hourly = event.cron !== "*/10 * * * *";
+    ctx.waitUntil(runMaintenance(env, hourly, {
+      release: runSchedules,
+      ...(hourly ? {
+        sheets: moveSitesOffSheets,
+        patches: applyPatches,
+        papers: checkAllPapers,
+        platform: syncAllPlatform,
+        forms: purgeForms,
+        backup: backupAll,
+      } : {}),
+    }));
+  },
 };

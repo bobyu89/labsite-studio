@@ -107,7 +107,7 @@ export function cloudApi(fetchImpl = (...a) => fetch(...a)) {
     platformPreview: (id) => call("POST", site(id) + "/platform/preview", {}),
     platformSync: (id) => call("POST", site(id) + "/platform/sync", {}),
     adminPlatform: () => call("GET", "/admin/platform"),
-    setPlatformEmail: (id, email) => call("PUT", "/admin/platform/sites/" + encodeURIComponent(id), { email }),
+    setPlatformEmail: (id, email, previous) => call("PUT", "/admin/platform/sites/" + encodeURIComponent(id), { email, previous }),
     testPlatform: (email) => call("POST", "/admin/platform/test", { email }),
     papers: (id) => call("GET", site(id) + "/papers"),
     checkPapers: (id) => call("POST", site(id) + "/papers/check", {}),
@@ -119,6 +119,7 @@ export function cloudApi(fetchImpl = (...a) => fetch(...a)) {
     buildInvites: () => call("GET", "/admin/build-invites"),
     cancelBuildInvite: (email) => call("DELETE", "/admin/build-invites/" + encodeURIComponent(email)),
     site: (id) => call("GET", site(id)),
+    version: (id, ref) => call("GET", site(id) + "/tree?ref=" + encodeURIComponent(ref)),
     history: (id, limit = 50) => call("GET", site(id) + "/history?limit=" + limit),
     pending: (id) => call("GET", site(id) + "/pending"),
     overview: () => call("GET", "/admin/overview"),
@@ -146,20 +147,22 @@ export function cloudApi(fetchImpl = (...a) => fetch(...a)) {
     // A file as it is in one version (a commit id, "published" or "draft"); null when absent.
     readAt: async (id, path, ref) => {
       const res = await fetchImpl("/api" + site(id) + "/files/" + path.split("/").map(encodeURIComponent).join("/") + "?ref=" + encodeURIComponent(ref), { credentials: "same-origin" });
-      return res.ok ? res.text() : null;
+      if (res.status === 404) return null;
+      if (!res.ok) throw new CloudError(res.status, "無法讀取版本中的檔案：" + path);
+      return res.text();
     },
     readPublished(id, path) {
       return this.readAt(id, path, "published");
     },
-    publish: (id, commit) => call("POST", site(id) + "/publish", commit ? { commit } : {}),
-    schedulePublish: (id, at) => call("PUT", site(id) + "/schedule", { at }),
-    cancelSchedule: (id) => call("DELETE", site(id) + "/schedule"),
-    restore: (id, commit) => call("POST", site(id) + "/restore", { commit }),
+    publish: (id, commit, expected) => call("POST", site(id) + "/publish", { commit, expected }),
+    schedulePublish: (id, at, expected) => call("PUT", site(id) + "/schedule", { at, expected }),
+    cancelSchedule: (id, schedule) => call("DELETE", site(id) + "/schedule", { schedule }),
+    restore: (id, commit, expected) => call("POST", site(id) + "/restore", { commit, expected }),
     addMember: (id, email) => call("POST", site(id) + "/members", { email }),
     removeMember: (id, email) => call("DELETE", site(id) + "/members/" + encodeURIComponent(email)),
     setMemberRole: (id, email, role) => call("PUT", site(id) + "/members/" + encodeURIComponent(email), { role }),
-    requestReview: (id, note) => call("POST", site(id) + "/review", { note }),
-    returnReview: (id, note) => call("POST", site(id) + "/review/return", { note }),
+    requestReview: (id, note, expected) => call("POST", site(id) + "/review", { note, expected }),
+    returnReview: (id, note, review) => call("POST", site(id) + "/review/return", { note, review }),
     backup: (id) => call("POST", site(id) + "/backup", {}),
     aiTheme: (id, description) => call("POST", site(id) + "/ai-theme", { description }),
     assistant: (id, body, onText) =>
@@ -243,6 +246,32 @@ export async function detectCloud(fetchImpl = (...a) => fetch(...a)) {
   return { status: "ready", me: data };
 }
 
+// An approval reads an immutable pair of commits, separately from the open editor's working copy.
+// Never update its optimistic write hashes while reading history or the approval diff.
+export async function releaseSource(siteId, ref, fetchImpl = (...a) => fetch(...a)) {
+  const base = "/api/sites/" + encodeURIComponent(siteId);
+  const suffix = "?ref=" + encodeURIComponent(ref);
+  const data = await request(fetchImpl, "GET", base + "/tree" + suffix);
+  if (!ref || data.commit?.id !== ref) throw new CloudError(409, "無法核對版本，請重新整理後再試。");
+  const entries = new Map(data.entries.map((f) => [f.path, f]));
+  async function raw(path) {
+    const entry = entries.get(path);
+    if (!entry) throw new CloudError(404, "這個版本沒有此檔案。");
+    const url = base + "/files/" + path.split("/").map(encodeURIComponent).join("/") + suffix;
+    const res = await fetchImpl(url, { credentials: "same-origin", cache: "no-store" });
+    if (!res.ok || res.headers.get("X-Content-Hash") !== entry.hash)
+      throw new CloudError(409, "版本不一致，請先重新整理並確認內容。");
+    return res;
+  }
+  return {
+    ref,
+    listPages: async () => [...entries.keys()].filter(isPagePath),
+    listFiles: async () => data.entries,
+    readText: async (path) => (await raw(path)).text(),
+    readBlob: async (path) => (await raw(path)).blob(),
+  };
+}
+
 export function cloudSource(site, fetchImpl = (...a) => fetch(...a)) {
   const hashes = new Map();
   const base = "/api/sites/" + encodeURIComponent(site.id);
@@ -256,7 +285,7 @@ export function cloudSource(site, fetchImpl = (...a) => fetch(...a)) {
     }
     if (!res.ok) throw new CloudError(res.status, "讀取失敗：" + path);
     const h = res.headers.get("X-Content-Hash");
-    if (h) hashes.set(normalizePath(path), h);
+    if (h && !hashes.has(normalizePath(path))) hashes.set(normalizePath(path), h);
     return res;
   }
   const source = {
@@ -266,13 +295,13 @@ export function cloudSource(site, fetchImpl = (...a) => fetch(...a)) {
     site,
     async listPages() {
       const data = await request(fetchImpl, "GET", base + "/tree");
-      hashes.clear();
-      for (const e of data.entries) hashes.set(e.path, e.hash);
+      // Background lists and reads must not advance the edit base for an already open file.
+      for (const e of data.entries) if (!hashes.has(e.path)) hashes.set(e.path, e.hash);
       return data.entries.map((e) => e.path).filter(isPagePath);
     },
     async listFiles(prefix = "") {
       const data = await request(fetchImpl, "GET", base + "/tree");
-      for (const e of data.entries) hashes.set(e.path, e.hash);
+      for (const e of data.entries) if (!hashes.has(e.path)) hashes.set(e.path, e.hash);
       const p = normalizePath(prefix);
       return data.entries.filter((e) => !p || e.path.startsWith(p + "/")).map((e) => ({ path: e.path, size: e.size }));
     },

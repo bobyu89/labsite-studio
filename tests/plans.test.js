@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { fakeEnv, scriptedFetch } from "./cloud-fakes.js";
 import { enc } from "../cloud/src/bytes.js";
-import { createSite, addMember, getSite } from "../cloud/src/repo.js";
+import { createSite, addMember, getSite, expectedVersion } from "../cloud/src/repo.js";
 import { createApp } from "../cloud/src/api.js";
 import { serve } from "../cloud/src/sites.js";
 import { PLANS, planOf, cleanDomain } from "../src/site/plans.js";
@@ -56,7 +56,7 @@ test("方案: the admin sets a plan; points, models, members and features follow
   assert.deepEqual([s.plan.id, s.plan.monthly, s.plan.badge, s.plan.members], ["beta", null, false, 40]);
   assert.equal(s.aiModels.allowed.length, 4);
   assert.equal((await ask({ command: "polish" })).status, 200);
-  assert.equal((await call("PUT", `/sites/${site.id}/schedule`, { at: Date.now() + 3600_000 })).status, 200);
+  assert.equal((await call("PUT", `/sites/${site.id}/schedule`, { at: Date.now() + 3600_000, expected: expectedVersion(await getSite(env,site.id)) })).status, 200);
 
   // Only the admin changes a plan.
   assert.equal((await setPlan({ plan: "free" }, "teacher@lab.tw")).status, 403);

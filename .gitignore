@@ -5,6 +5,11 @@ dist/
 !.env.example
 labsite.local.json
 
+# Offline recovery files contain private drafts
+.restore/
+labsite.sqlite
+incomplete.sqlite
+
 # Cloudflare local state and secrets
 .wrangler/
 .dev.vars

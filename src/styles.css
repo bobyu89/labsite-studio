@@ -2885,6 +2885,11 @@ h3 {
   background: #fcfcfb;
   border-style: dashed;
 }
+.history-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
 .cloud-history-top {
   display: flex;
   flex-direction: column;
@@ -7822,7 +7827,21 @@ mark.diff-out {
 }
 
 /* v4.26 今天想改什麼 (StartScreen.jsx) */
+.start-screen::backdrop {
+  background: transparent;
+}
+.start-screen:not([open]) {
+  display: none;
+}
 .start-screen {
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  border: 0;
+  margin: 0;
+  color: inherit;
+  overscroll-behavior: contain;
   position: fixed;
   inset: 0;
   z-index: 60;
@@ -7858,6 +7877,8 @@ mark.diff-out {
 }
 .start-site {
   margin: 0;
+  padding-right: 48px;
+  overflow-wrap: anywhere;
   font-size: 14px;
   letter-spacing: 0.08em;
   color: var(--muted);
@@ -9708,9 +9729,29 @@ button.pi-source:hover:not(:disabled) {
 }
 .platform-site {
   display: grid;
+  overflow-wrap: anywhere;
+  grid-template-columns: minmax(0, 1fr);
   gap: 6px;
   padding: 10px 0;
   border-top: 1px solid var(--line);
+}
+.platform-confirm {
+  display: grid;
+  gap: 10px;
+  border-left: 3px solid var(--orange-8);
+  background: var(--orange-2);
+  padding: 14px 16px;
+}
+.platform-confirm label {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+}
+.platform-confirm input {
+  flex: 0 0 auto;
+  margin-top: 4px;
+  width: 18px;
+  height: 18px;
 }
 .platform-site-edit {
   display: flex;

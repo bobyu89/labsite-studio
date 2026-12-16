@@ -9,7 +9,7 @@ import { enc, dec } from "../cloud/src/bytes.js";
 import { createSite, getSite, resolveRef, addMember, setMemberRole, commitChanges } from "../cloud/src/repo.js";
 import { createApp } from "../cloud/src/api.js";
 import { serve } from "../cloud/src/sites.js";
-import { remoteSites, remoteEdit, remoteLoginLink } from "../cloud/src/remote.js";
+import { remoteSites, remoteEdit, remoteLoginLink, remotePublish, remoteUndo } from "../cloud/src/remote.js";
 import { createRemote } from "../cloud/src/entry.js";
 import { lineHunks } from "../src/site/merge.js";
 
@@ -149,13 +149,16 @@ test("remote edit: one sentence changes the draft only, with a preview link; the
   // AI points are counted like any assistant request.
   const { results } = await env.DB.prepare("SELECT kind, detail, points, actor FROM events WHERE site_id = ? AND kind = 'ai_assist'").bind(site.id).all();
   assert.equal(results.length, 1);
-  assert.match(results[0].detail, /\[訊息\] 把研究室名稱/);
+  assert.match(results[0].detail, /\[訊息\]/);
+  assert.doesNotMatch(results[0].detail,/把研究室名稱/);
   assert.equal(results[0].actor, "teacher@lab.tw");
   assert.ok(results[0].points >= 1);
 
-  // A second message reuses the link and knows what was said before.
+  // A second message gets a separate snapshot and knows what was said before.
   const again = await (await post("edit", { message: "電話改成 02-8792-3100" })).json();
-  assert.equal(again.previewUrl, r.previewUrl);
+  assert.notEqual(again.previewUrl, r.previewUrl);
+  const prior = await serve(new Request(r.previewUrl+"js/data.js"), env);
+  assert.doesNotMatch(await prior.text(), /02-8792-3100/);
   assert.deepEqual(sent[1].messages.slice(0, -1).map((m) => m.role), ["user", "assistant"]);
   assert.ok((await textOf(env, site, "js/data.js")).includes('phone: "02-8792-3100"'));
 
@@ -175,6 +178,29 @@ test("remote edit: one sentence changes the draft only, with a preview link; the
   assert.ok((await textOf(env, site, "index.html", "published")).includes("知行護理研究室"));
   const twice = await (await post("publish")).json();
   assert.deepEqual([twice.ok, /沒有還沒發布的修改/.test(twice.text)], [false, true]);
+});
+
+test("remote approval follows the requesting teacher and exact draft for 30 minutes only", async () => {
+  const w = await world((context) => ({ reply: "完成", changes: [{ type: "set_text", field: field(context, "知行研究室"), text: "知行護理研究室" }] }));
+  const { env, site, fetchImpl } = w;
+  const actor = { email: "teacher@lab.tw" };
+  const other = { email: "other@lab.tw" };
+  await addMember(env, site.id, other.email, "admin@lab.tw");
+  const now = Date.now();
+  const change = await remoteEdit(env, site, { ...actor, message: "改名字" }, { fetchImpl, now });
+  const after = await getSite(env, site.id);
+  assert.match(change.previewUrl, /_draft/);
+  const preview = await env.DB.prepare("SELECT * FROM preview_links WHERE site_id = ?").bind(site.id).first();
+  assert.equal(preview.commit_id, after.draft_commit);
+  assert.equal(preview.expires_at - now, 30 * 60 * 1000);
+  assert.equal((await remoteUndo(env, after, other, { now })).ok, false);
+  assert.equal((await remotePublish(env, after, other, { now })).ok, false);
+  assert.equal((await remotePublish(env, after, actor, { now: preview.expires_at })).ok, false);
+  assert.equal((await remoteUndo(env, after, actor, { now: preview.expires_at })).ok, false);
+  await commitChanges(env, site.id, { files: [{ path: "another.txt", bytes: enc.encode("學生的內容") }], author: "student@lab.tw", message: "補充" });
+  const next = await getSite(env, site.id);
+  assert.equal((await remotePublish(env, next, actor, { now: now + 5000 })).ok, false);
+  assert.equal((await getSite(env, site.id)).published_commit, site.published_commit);
 });
 
 test("remote edit: the page comes from the message; nothing to change means nothing is saved", async () => {
@@ -209,6 +235,8 @@ test("remote edit: what else waits in the draft is mentioned; 還原 never drops
   const r = await (await post("edit", { message: "改名字" })).json();
   assert.equal(r.pending, 1);
   assert.match(r.text, /草稿裡另外還有 1 個檔案的修改還沒發布/);
+  assert.equal(r.previewUrl,"");
+  assert.equal((await (await post("publish")).json()).ok,false);
 
   // Someone saves in the editor after the message: 還原 stands back.
   await commitChanges(env, site.id, { files: [{ path: "research.html", bytes: enc.encode((await textOf(env, site, "research.html")).replace("</body>", "<!-- later --></body>")) }], author: "teacher@lab.tw", message: "後來在編輯器改的", now: T0 + 5000 });

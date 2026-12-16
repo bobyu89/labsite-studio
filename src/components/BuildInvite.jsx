@@ -131,20 +131,21 @@ export function BuildInviteCard({ p }) {
 }
 
 export function BuildWelcome({ me, onSetPassword, onStart, onBrowse, compact }) {
+  const unavailable = "建站精靈尚未啟用。請聯絡邀請你的管理者，或先看看設計展示廊。";
   const done = me.hasPassword || me.via !== "session";
   if (compact)
     return (
       <div className="message build-banner" role="status">
         <Sparkle size={20} />
         <span>
-          <strong>你可以建立自己的研究室網站。</strong>用 AI 精靈回答幾個問題就好，{day(me.build.expiresAt)}前有效。
+          <strong>你可以建立自己的研究室網站。</strong>{me.ai ? "用 AI 精靈回答幾個問題就好，" : unavailable}{day(me.build.expiresAt)}前有效。
         </span>
         {onBrowse && (
           <Button size="2" variant="surface" color="gray" onClick={onBrowse}>
             先看設計
           </Button>
         )}
-        <Button size="2" onClick={onStart}>
+        <Button size="2" onClick={onStart} disabled={!me.ai}>
           開始建立網站
         </Button>
       </div>
@@ -172,7 +173,7 @@ export function BuildWelcome({ me, onSetPassword, onStart, onBrowse, compact }) 
             <h3>
               <Sparkle size={20} /> 用 AI 精靈建立網站
             </h3>
-            <p>回答幾個關於研究室的問題，AI 會規劃網站結構、推薦風格、寫好中英文初稿，你每一步都可以改。大約 10 分鐘。</p>
+            <p>{me.ai ? "回答幾個關於研究室的問題，AI 會規劃網站結構、推薦風格、寫好中英文初稿，你每一步都可以改。大約 10 分鐘。" : unavailable}</p>
             {!done && <p className="small-note">請先完成第 1 步。</p>}
             {onBrowse && (
               <button type="button" className="text-link" onClick={onBrowse}>
@@ -180,7 +181,7 @@ export function BuildWelcome({ me, onSetPassword, onStart, onBrowse, compact }) 
               </button>
             )}
           </div>
-          <Button size="3" onClick={onStart} disabled={!done}>
+          <Button size="3" onClick={onStart} disabled={!done || !me.ai}>
             開始建立網站
           </Button>
         </li>

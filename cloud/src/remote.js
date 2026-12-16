@@ -9,7 +9,7 @@
 // settings remote:<siteId> = { by, at, before, after, page, token, history }
 //   before / after: the draft's version before and after the last remote
 //   edit (還原 goes back to `before`, and only while the draft is still `after`);
-//   token: this site's preview link for remote edits (follows the draft);
+//   token: short-lived preview of only the saved commit; approval is tied to both pointers and this teacher.
 //   history: the last few messages, so "再短一點" has something to refer to.
 import { RepoError, getSite, resolveRef, blobStream, commitChanges, restoreCommit, publish, diffTrees, roleOf, isAdmin, membershipsOf, logEvent, getSettings, setSetting, utf8 } from "./repo.js";
 import { aiAssist, aiConfig, aiEnabledFor, pointsLeft, usableModels } from "./ai.js";
@@ -29,7 +29,6 @@ import { pickPage, applyCards, remoteSummary } from "../../src/site/remoteEdit.j
 const SITE_DATA = "js/data.js";
 const MAX_PAGES = 60;
 const MAX_PAGE_BYTES = 600_000;
-const PREVIEW_DAYS = 7;
 const HISTORY_FOR = 30 * 60 * 1000;
 const publicUrl = (env, slug) => (env.SITE_URL_TEMPLATE ? env.SITE_URL_TEMPLATE.replace("{slug}", slug) : null);
 
@@ -69,20 +68,23 @@ const textOf = async (env, entry) => {
 };
 
 // The preview link remote edits share: follows the draft, renewed when it ran out.
-async function previewLink(env, site, state, email, now) {
+async function previewLink(env, site, commitId, email, now) {
   const base = publicUrl(env, site.slug);
   if (!base) return null;
-  if (state.token) {
-    const row = await env.DB.prepare("SELECT expires_at, revoked_at FROM preview_links WHERE token = ? AND site_id = ?").bind(state.token, site.id).first();
-    if (row && !row.revoked_at && row.expires_at > now + 3600 * 1000) return { token: state.token, url: base + "_draft/" + state.token + "/" };
-  }
-  const bytes = crypto.getRandomValues(new Uint8Array(18));
-  const token = btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-  await env.DB.prepare("INSERT INTO preview_links (token, site_id, commit_id, created_by, created_at, expires_at) VALUES (?, ?, NULL, ?, ?, ?)")
-    .bind(token, site.id, email, now, now + PREVIEW_DAYS * 86400000)
-    .run();
-  await logEvent(env, site.id, "preview_link", null, email, `${PREVIEW_DAYS} 天（用訊息修改）`, now);
+  const token = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(18))))
+    .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  await env.DB.prepare("INSERT INTO preview_links (token, site_id, commit_id, created_by, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)")
+    .bind(token, site.id, commitId, email, now, now + HISTORY_FOR).run();
+  await logEvent(env, site.id, "preview_link", commitId, email, "30 分鐘（用訊息修改）", now);
   return { token, url: base + "_draft/" + token + "/" };
+}
+
+// The chat only approves the exact version this teacher saw. Even a change to an unrelated
+// page, or another teacher's later message, requires a fresh review in the editor.
+function currentMessage(state, site, email, now) {
+  const approval = state.approval;
+  return state.by === email && approval?.draft === site.draft_commit && approval.published === site.published_commit
+    && approval.until > now;
 }
 
 // One sentence in → the draft changed (or a question back).
@@ -164,7 +166,8 @@ export async function remoteEdit(env, site, { email, message, page = null }, { f
         files,
         base: Object.fromEntries(files.map((f) => [f.path, tree.get(f.path)?.hash ?? null])),
         author: email,
-        message: "用訊息修改：" + ask.replace(/\s+/g, " ").slice(0, 60),
+        expectedDraft: site.draft_commit,
+        message: "用訊息修改「" + labelOf(path) + "」",
         now,
       });
       if (saved.noop) {
@@ -178,10 +181,13 @@ export async function remoteEdit(env, site, { email, message, page = null }, { f
       applied = [];
     }
   }
-  await logEvent(env, site.id, "ai_assist", commit?.id ?? null, email, `〔${modelName(result.model, models)}〕[訊息] ` + ask.slice(0, 300), now, points);
+  await logEvent(env, site.id, "ai_assist", commit?.id ?? null, email, `〔${modelName(result.model, models)}〕[訊息] ${labelOf(path)}`, now, points);
 
   const fresh = await getSite(env, site.id);
-  const link = commit && hasFeature(plan, "preview") ? await previewLink(env, site, state, email, now) : null;
+  const editable = !!commit && fresh.draft_commit === commit.id && site.published_commit === fresh.published_commit;
+  const ready = editable && !!site.published_commit && (site.draft_commit === site.published_commit ||
+    (currentMessage(state,site,email,now) && state.approval.ready));
+  const link = ready && hasFeature(plan, "preview") ? await previewLink(env, site, commit.id, email, now) : null;
   // Whatever else in the draft is not public yet goes out with 發布 too.
   let pending = 0;
   if (commit && fresh.published_commit) {
@@ -198,11 +204,13 @@ export async function remoteEdit(env, site, { email, message, page = null }, { f
     env,
     site.id,
     {
-      ...state,
+      ...(state.by === email ? state : {}),
       by: email,
       at: now,
       page: path,
-      ...(commit ? { before: site.draft_commit, after: commit.id } : {}),
+      ...(commit ? { before: site.draft_commit, after: commit.id,
+        approval: { draft: commit.id, published: site.published_commit, ready, until: now + HISTORY_FOR },
+      } : {}),
       ...(link ? { token: link.token } : {}),
       history: [...history, ...turn].slice(-6),
     },
@@ -210,9 +218,10 @@ export async function remoteEdit(env, site, { email, message, page = null }, { f
   );
 
   const summary = { reply, pageLabel: labelOf(path), applied: commit ? applied : [], skipped, previewUrl: link?.url || "" };
-  let text = remoteSummary(summary);
-  if (commit && pending) text += `\n\n注意：草稿裡另外還有 ${pending} 個檔案的修改還沒發布（在編輯器裡改的），回「發布」會一起公開。`;
-  else if (commit && !fresh.published_commit) text += "\n\n注意：這個網站還沒有公開過，回「發布」會把整個網站公開。";
+  let text = remoteSummary({ ...summary, reviewInEditor: !ready });
+  if (link) text += "\n這個預覽固定在本次版本，30 分鐘內有效。請勿轉傳。";
+  if (commit && pending && !ready) text += `\n\n注意：草稿裡另外還有 ${pending} 個檔案的修改還沒發布，請確認過這些內容後再從編輯器發布。`;
+  else if (commit && !fresh.published_commit) text += "\n\n注意：第一次公開網站請在編輯器確認全站內容。";
   return { text, reply, page: path, pageLabel: summary.pageLabel, pickedBy: wanted.why, applied: summary.applied, skipped, previewUrl: summary.previewUrl, commit: commit?.id ?? null, pending, points, remaining: Math.max(0, remaining - points) };
 }
 
@@ -221,11 +230,14 @@ export async function remoteEdit(env, site, { email, message, page = null }, { f
 export async function remoteUndo(env, site, { email }, { now = Date.now() } = {}) {
   await mustBeTeacher(env, site, email);
   const state = await readState(env, site.id);
-  if (!state.after || !state.before) return { ok: false, text: "沒有可以還原的修改（只能還原最近一次用訊息做的修改）。" };
+  if (state.by !== email || !state.after || !state.before) return { ok: false, text: "沒有可以還原的修改（只能還原最近一次用訊息做的修改）。" };
   if (site.draft_commit !== state.after)
     return { ok: false, text: site.published_commit === state.after ? "那次修改已經發布了。要改回去，請直接告訴我要改成什麼，或到編輯器的「舊版本」還原。" : "草稿在那次修改之後又改過了，為了不蓋掉後來的內容，沒有還原。請到編輯器的「舊版本」處理。" };
-  const result = await restoreCommit(env, site.id, state.before, { author: email, now });
-  await saveState(env, site.id, { ...state, before: null, after: null, at: now, history: [] }, email);
+  if (!currentMessage(state,site,email,now)) return { ok: false, text: "這次修改已過期或公開版本有變動，請到編輯器核對。" };
+  const result = await restoreCommit(env, site.id, state.before, { author: email, now, expectedDraft:state.after });
+  await saveState(env, site.id, { ...state, before: null, after: null, at: now, history: [],
+    approval: { ...state.approval, draft:result.commit.id, until:now + HISTORY_FOR },
+  }, email);
   return { ok: true, text: "已還原，草稿回到那次修改之前的樣子。", commit: result.commit?.id ?? null };
 }
 
@@ -235,11 +247,11 @@ export async function remotePublish(env, site, { email }, { now = Date.now(), ba
   await mustBeTeacher(env, site, email);
   if (!site.draft_commit) return { ok: false, text: "這個網站還沒有任何內容。" };
   if (site.draft_commit === site.published_commit) return { ok: false, text: "沒有還沒發布的修改，公開的網站已經是最新的。" };
-  await publish(env, site.id, null, { actor: email, now });
-  await setSetting(env, "review:" + site.id, null);
-  await setSetting(env, "schedule:" + site.id, null);
   const state = await readState(env, site.id);
-  await saveState(env, site.id, { ...state, at: now, history: [] }, email);
+  if (!currentMessage(state,site,email,now) || !state.approval.ready)
+    return { ok:false, text:"這份草稿還有其他修改、已更新或已超過確認時間。請到編輯器確認後發布。" };
+  await publish(env, site.id, site.draft_commit, { actor: email, now, editor:email, expected:{draft:site.draft_commit,published:site.published_commit}, clearRequests:true });
+  await saveState(env, site.id, { ...state, at: now, before:null, after:null, approval:null, history: [] }, email);
   const url = publicUrl(env, site.slug);
   return { ok: true, text: "已發布。" + (url ? "\n" + url : ""), url, later: backup ? backup(site.id) : null };
 }

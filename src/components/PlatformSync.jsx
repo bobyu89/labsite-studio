@@ -42,7 +42,7 @@ function Suggestions({ list }) {
 
 function LogRow({ row }) {
   const what = row.error ? "沒有同步：" + row.error : countText(row) || "沒有需要改的地方";
-  const live = row.published === 1 ? "已自動發布" : row.published === 2 ? "不再公開的成員已從公開網站移除" : row.commit ? "存成版本，等你發布" : "";
+  const live = row.published === 1 ? "已自動發布" : row.published === 2 ? "已從公開網站移除撤回的成員或成果" : row.commit ? "存成版本，等你發布" : "";
   return (
     <li className={row.error ? "error-text" : ""}>
       <span className="muted">
@@ -103,7 +103,7 @@ export default function PlatformSync({ p, open, onClose }) {
       const n = countText(r.counts);
       setNote(
         r.commit
-          ? `已存成一個版本（${n}）。按「發布」後網站才會更新。` + (r.published === 2 ? "不再公開的成員已經先從公開網站移除。" : "")
+          ? `已存成一個版本（${n}）。按「發布」後網站才會更新。` + (r.published === 2 ? "撤回的成員或成果已先從公開網站移除。" : "")
           : "網站和研究平台已經一致，這次沒有需要改的地方。",
       );
     });
@@ -192,7 +192,7 @@ export default function PlatformSync({ p, open, onClose }) {
               <p className="muted">還沒有紀錄。</p>
             )}
             <p className="small-note">
-              平台每小時會自動檢查一次：網站沒有其他還沒發布的修改時，研究平台的更新會直接發布；有的話，會存成「研究平台同步」版本等你一起發布。學生在研究平台取消同意公開時，不管有沒有其他修改，他的資料都會馬上從公開網站移除。主持人資料（簡介、學經歷、專長）要先在這裡確認過一次，之後研究平台改了才會自動更新。同步只會改它自己放上的論文和成員；你自己加的不會被刪。
+              平台每小時會自動檢查一次：網站沒有其他還沒發布的修改時，研究平台的更新會直接發布；有的話，會存成「研究平台同步」版本等你一起發布。學生取消同意或成果停止公開時，下一次成功同步會優先移除能辨識的自動匯入資料。手動加入或曾改寫的內容請另行核對。主持人資料（簡介、學經歷、專長）要先在這裡確認過一次，之後研究平台改了才會自動更新。同步只會改它自己放上的論文和成員；你自己加的不會被刪。
             </p>
           </section>
         )}

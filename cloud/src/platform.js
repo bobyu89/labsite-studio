@@ -25,21 +25,18 @@
 // something, failed, or was started by hand is recorded (platform_syncs).
 //
 // Also here: GET /sso — sign in with the platform's Cloudflare Access login.
-import { RepoError, getSite, resolveRef, blobStream, commitChanges, publish, sideCommit, getSettings, setSetting, isAdmin, membershipsOf, logEvent, utf8 } from "./repo.js";
+import { RepoError, getSite, resolveRef, commitChanges, publish, sideCommit, getSettings, setSetting, isAdmin, membershipsOf, logEvent, utf8 } from "./repo.js";
+import { reportSiteResult } from "./receipts.js";
 import { createSession, sessionCookie, SESSION_TTL, readCookie } from "./sessions.js";
 import { verifyAccessJwt } from "./auth.js";
 import { buildState } from "./build.js";
-import { cleanSiteData, dataCounts, planSync, teacherProfile, sig, SYNC_ACTOR, PUBLICATION_PAGE, MEMBERS_PAGE, PUB_DATA_FILE } from "../../src/site/platformSync.js";
-import { isPagePath } from "../../src/site/source.js";
+import { cleanSiteData, dataCounts, planSync, teacherProfile, sig, SYNC_ACTOR } from "../../src/site/platformSync.js";
+import { changeLink, readTexts, reconciliation, withSyncLock } from "./platform-privacy.js";
+export { assertPublishable } from "./platform-privacy.js";
 import { cleanProfile } from "../../src/site/labProfile.js";
 
 const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,255}\.[^\s@]+$/;
 const CALL_TIMEOUT = 20_000;
-const MAX_FILE_BYTES = 600_000;
-// The pages sync reads: publications, members, and where a teacher's profile usually is.
-const PROFILE_PAGE = /(^|\/)(index|pi|about|profile|professor|teacher|advisor|bio|contact)\.html?$/i;
-const wanted = (p) => (isPagePath(p) && (PUBLICATION_PAGE.test(p) || MEMBERS_PAGE.test(p) || PROFILE_PAGE.test(p))) || PUB_DATA_FILE.test(p) || p === "js/enrich.js";
-
 export const platformAvailable = (env) => typeof env?.LAB_PLATFORM?.siteData === "function";
 
 /* ------------------------------------------------------------ settings */
@@ -53,22 +50,23 @@ const readJson = async (env, key, fallback) => {
   }
 };
 export const platformEmailOf = async (env, siteId) => (await getSettings(env, ["platform:" + siteId]))["platform:" + siteId] || null;
-const readMap = (env, siteId) => readJson(env, "platform-map:" + siteId, {});
 const readState = (env, siteId) => readJson(env, "platform-state:" + siteId, {});
 
-// The administrator links a site to a platform teacher (null / "" unlinks).
-export async function setPlatformEmail(env, siteId, email, actor, now = Date.now()) {
+// Linking changes may withdraw previously synced content. An administrator must have
+// reviewed the current teacher, even when clearing or replacing an old address.
+export async function setPlatformEmail(env, siteId, email, actor, now = Date.now(), previous) {
+  if (typeof email !== "string" && email !== null) throw new RepoError(400, "請填老師的 Email，或明確取消對應。");
   const e = String(email || "").trim().toLowerCase();
-  if (e && !EMAIL_RE.test(e)) throw new RepoError(400, "Email 格式不正確：" + email);
-  const old = await platformEmailOf(env, siteId);
-  await setSetting(env, "platform:" + siteId, e || null, actor, now);
-  // Another teacher's data: what sync put on the site before is no longer "ours" to update.
-  if (old !== (e || null)) {
-    await setSetting(env, "platform-map:" + siteId, null);
-    await setSetting(env, "platform-state:" + siteId, null);
-  }
-  await logEvent(env, siteId, "platform_link", null, actor, e || "（取消對應）", now);
-  return e || null;
+  if (e && !EMAIL_RE.test(e)) throw new RepoError(400, "請填寫有效的老師 Email。");
+  return withSyncLock(env, siteId, async (lease) => {
+    const old = await platformEmailOf(env, siteId);
+    if ((previous || null) !== old) throw new RepoError(409, "網站對應已變更，請重新整理並確認目前的老師。");
+    if (old === (e || null)) return;
+    if (e && !await fetchSiteData(env, e))
+      throw new RepoError(400, "研究平台找不到這位在職老師，這次沒有調整對應。");
+    await changeLink(env, siteId, old, e, actor, now, lease);
+    if (old) await reportSiteResult(env,siteId,"unlinked","disconnected",{},0,old);
+  });
 }
 
 /* ---------------------------------------------------------------- data */
@@ -86,13 +84,21 @@ export async function fetchSiteData(env, email) {
     ]);
   } catch (e) {
     if (e instanceof RepoError) throw e;
-    throw new RepoError(502, "研究平台回應錯誤：" + String(e?.message || e).slice(0, 200));
+    throw new RepoError(502, "研究平台暫時無法提供資料，請稍後再試。網站內容保持不變。");
   } finally {
     clearTimeout(timer);
   }
   if (raw == null) return null;
   try {
-    return cleanSiteData(raw);
+    const data=cleanSiteData(raw);
+    // Filtering an incomplete snapshot into an empty list could withdraw everybody. Refuse it instead.
+    const validRows = (source,cleaned) => Array.isArray(source) && source.length===cleaned.length &&
+      cleaned.every((item,i)=>item.id===source[i].id && !["__proto__","constructor","prototype"].includes(item.id)) &&
+      new Set(cleaned.map(row=>row.id)).size===cleaned.length;
+    if (!data.teacher.name || !validRows(raw.members,data.members) || !validRows(raw.publications,data.publications) ||
+        raw.publications.some(p=>!["published","accepted"].includes(p.status)) || (raw.totals!=null && !data.complete))
+      throw new Error("研究平台回傳的清單不完整，保留上一次內容。");
+    return data;
   } catch (e) {
     throw new RepoError(502, e.message);
   }
@@ -112,16 +118,6 @@ export async function testPlatform(env, email) {
     counts,
     text: `連線成功：${data.teacher.name || e}，論文 ${counts.publications} 篇、目前成員 ${counts.members} 位、畢業成員 ${counts.alumni} 位。`,
   };
-}
-
-async function readTexts(env, tree) {
-  const texts = {};
-  for (const [path, entry] of tree) {
-    if (!wanted(path) || entry.size > MAX_FILE_BYTES) continue;
-    const stream = await blobStream(env, entry.hash);
-    if (stream) texts[path] = await new Response(stream).text();
-  }
-  return texts;
 }
 
 const linked = async (env, site) => {
@@ -144,7 +140,8 @@ export async function previewSync(env, site) {
   const { tree } = await resolveRef(env, site, "draft");
   await import("./dom.js");
   const texts = await readTexts(env, tree);
-  const plan = planSync({ texts, data, map: await readMap(env, site.id), mode: "manual" });
+  const {map}=await reconciliation(env,site.id,data,false);
+  const plan = planSync({ texts, data, map, mode: "manual" });
   const paths = Object.keys(plan.texts).sort();
   return {
     teacher: data.teacher.name,
@@ -176,7 +173,47 @@ async function saveTeacher(env, siteId, teacher, now) {
 
 // One sync of one site. source: "manual" (the editor's button, by `actor`) or
 // "hourly". → { counts, changes, suggestions, commit, published, pending, error }
-export async function runSync(env, siteOrId, { source = "manual", actor = SYNC_ACTOR, now = Date.now() } = {}) {
+export async function runSync(env, siteOrId, options={}) {
+  const site=typeof siteOrId==="string" ? await getSite(env,siteOrId) : siteOrId;
+  if (!site) throw new RepoError(404,"找不到這個網站。");
+  return withSyncLock(env, site.id, (lease) => syncLocked(env, site, options, lease));
+}
+
+async function syncLocked(env, site, options, lease) {
+  const source=options.source ?? "manual";
+  const email=await linked(env,site);
+  const now=options.now ?? Date.now();
+  let result;
+  try {
+    result=await applyPlatformSync(env,site,{...options,now,lease});
+  } catch(e) {
+    // Expose no exception text across the binding. Some errors can occur after the fetch.
+    await reportSiteResult(env,site.id,source,"failed",{},0,email);
+    const prev=await readState(env,site.id);
+    if (prev.checkedAt!==now || prev.ok!==false) {
+      const error=e instanceof RepoError && e.status===409 ? e.message : "同步未完成，請檢查網站版本與資料連線。";
+      if (email===await platformEmailOf(env,site.id)) {
+        await setSetting(env,"platform-state:"+site.id,JSON.stringify({...prev,checkedAt:now,ok:false,applied:null}),SYNC_ACTOR,now);
+        await record(env,site.id,{source,actor:options.actor||SYNC_ACTOR,error},now);
+      }
+    }
+    throw e;
+  }
+  if (env.LAB_PLATFORM?.reportSync) {
+    let pending=result.pending;
+    try {
+      const current=await getSite(env,site.id);
+      if (current) pending=(await platformPending(env,[current])).get(site.id)||0;
+    } catch { /* Status reporting must remain independent of a successful publication. */ }
+    const caution=result.suggestions.some(text=>/沒辦法自動改|取消了同意公開/.test(text));
+    const state=result.error ? "failed" : caution ? "review" : result.published===2 ? "withdrawn" :
+      result.published===1 ? "published" : pending ? "review" : "checked";
+    await reportSiteResult(env,site.id,source,state,result.counts,pending,email);
+  }
+  return result;
+}
+
+async function applyPlatformSync(env, siteOrId, { source = "manual", actor = SYNC_ACTOR, now = Date.now(), lease } = {}) {
   let site = typeof siteOrId === "string" ? await getSite(env, siteOrId) : siteOrId;
   if (!site) throw new RepoError(404, "找不到這個網站。");
   const email = await linked(env, site);
@@ -184,6 +221,8 @@ export async function runSync(env, siteOrId, { source = "manual", actor = SYNC_A
   try {
     data = await fetchSiteData(env, email);
   } catch (e) {
+    const previous = await readState(env, site.id);
+    await setSetting(env, "platform-state:" + site.id, JSON.stringify({ ...previous, checkedAt: now, ok: false }), SYNC_ACTOR, now);
     await record(env, site.id, { source, actor, error: e.message }, now);
     throw e;
   }
@@ -192,18 +231,20 @@ export async function runSync(env, siteOrId, { source = "manual", actor = SYNC_A
     await setSetting(env, "platform-state:" + site.id, JSON.stringify({ checkedAt: now, ok: false }), SYNC_ACTOR, now);
     return { counts: { added: 0, updated: 0, removed: 0 }, changes: [], suggestions: [], commit: null, published: 0, pending: 0, error: notFound(email) };
   }
+  await lease.check();
   site = await getSite(env, site.id);
   if (!site.draft_commit) throw new RepoError(400, "這個網站還沒有任何內容。");
   // Hourly, with the platform's data the same as at the last complete run:
   // nothing to add, update or remove, so the pages are not even read.
   const dataSig = sig({ ...data, generated_at: null });
   const prev = await readState(env, site.id);
-  if (source === "hourly" && prev.applied === dataSig) {
+  if (source === "hourly" && prev.applied === dataSig && prev.draft===site.draft_commit && prev.live===site.published_commit) {
     await setSetting(env, "platform-state:" + site.id, JSON.stringify({ ...prev, checkedAt: now, ok: true, teacher: data.teacher.name }), SYNC_ACTOR, now);
     return { counts: { added: 0, updated: 0, removed: 0 }, changes: [], suggestions: [], commit: null, published: 0, pending: 0, error: null };
   }
   await import("./dom.js");
-  const oldMap = await readMap(env, site.id);
+  if (await platformEmailOf(env,site.id)!==email) throw new RepoError(409,"研究平台對應已變更，請重新同步。");
+  const {map:oldMap,protectedRecords}=await reconciliation(env,site.id,data,true,now);
   const { tree } = await resolveRef(env, site, "draft");
   const texts = await readTexts(env, tree);
   const plan = planSync({ texts, data, map: oldMap, mode: source === "manual" ? "manual" : "hourly" });
@@ -219,6 +260,8 @@ export async function runSync(env, siteOrId, { source = "manual", actor = SYNC_A
         base: Object.fromEntries(files.map((f) => [f.path, tree.get(f.path)?.hash ?? null])),
         author: SYNC_ACTOR,
         message: messageFor(plan.counts),
+        expectedDraft: site.draft_commit,
+        platformSync: { lease, map: JSON.stringify(plan.map) },
         now,
       });
       if (!saved.noop) commit = saved.commit;
@@ -229,14 +272,12 @@ export async function runSync(env, siteOrId, { source = "manual", actor = SYNC_A
   }
   // The sheets.js rule: published at once only when nothing else was waiting.
   if (commit && source === "hourly" && wasClean && commit.parent_id === site.published_commit) {
-    await publish(env, site.id, commit.id, { actor: SYNC_ACTOR, now });
+    await publish(env, site.id, commit.id, { actor: SYNC_ACTOR, now, expected: {draft:commit.id, published:site.published_commit} });
     published = 1;
   }
 
   // Privacy: people who are no longer shared leave the public site now, whatever else waits.
-  const ids = new Set(data.members.map((m) => m.id));
-  const gone = Object.entries(oldMap.members || {}).some(([id, r]) => r.owned && !ids.has(id));
-  if (gone && published !== 1) {
+  if (protectedRecords && published !== 1) {
     const fresh = await getSite(env, site.id);
     if (fresh.published_commit) {
       const live = (await resolveRef(env, fresh, "published")).tree;
@@ -246,11 +287,11 @@ export async function runSync(env, siteOrId, { source = "manual", actor = SYNC_A
         const side = await sideCommit(env, site.id, fresh.published_commit, {
           files: liveFiles,
           author: SYNC_ACTOR,
-          message: "研究平台同步：從公開網站移除不再公開的成員（只發布這一項）",
+          message: "研究平台同步：只移除已停止公開的成員與成果",
           now,
         });
         if (side) {
-          await publish(env, site.id, side.id, { actor: SYNC_ACTOR, now });
+          await publish(env, site.id, side.id, { actor: SYNC_ACTOR, now, expected: {draft:fresh.draft_commit, published:fresh.published_commit} });
           // Earlier runs' changes still wait for 發布 just as before.
           await env.DB.prepare("UPDATE platform_syncs SET base_published = ? WHERE site_id = ? AND base_published IS ?").bind(side.id, site.id, fresh.published_commit).run();
           published = 2;
@@ -260,15 +301,17 @@ export async function runSync(env, siteOrId, { source = "manual", actor = SYNC_A
   }
 
   if (!error) {
-    await setSetting(env, "platform-map:" + site.id, JSON.stringify(plan.map), SYNC_ACTOR, now);
+    if (!commit) await lease.set("platform-map:" + site.id, JSON.stringify(plan.map), now);
     await saveTeacher(env, site.id, data.teacher, now);
   }
   // Suggestions are logged when they are new, not every hour they stay the same.
   const noted = plan.suggestions.length ? sig(plan.suggestions) : null;
   // `applied`: this data is fully on the site (the hourly run may skip it next time).
   const applied = !error && !plan.suggestions.some((x) => /沒辦法自動改/.test(x)) ? dataSig : null;
-  await setSetting(env, "platform-state:" + site.id, JSON.stringify({ checkedAt: now, ok: !error, teacher: data.teacher.name, noted, applied }), SYNC_ACTOR, now);
   const after = await getSite(env, site.id);
+  const verified = after.draft_commit === (commit?.id || site.draft_commit);
+  await setSetting(env, "platform-state:" + site.id, JSON.stringify({ checkedAt: now, ok: !error, teacher: data.teacher.name, noted, applied:verified ? applied : null,
+    draft:after.draft_commit,live:after.published_commit }), SYNC_ACTOR, now);
   const pending = commit && published !== 1 && after.draft_commit !== after.published_commit ? (published === 2 ? plan.counts.added + plan.counts.updated : sum(plan.counts)) : 0;
   if (source === "manual" || commit || error || published || (noted && noted !== prev.noted))
     await record(env, site.id, { source, actor, counts: plan.counts, commit: commit?.id, published, pending, basePublished: after.published_commit, detail: { changes: plan.changes.slice(0, 80), suggestions: plan.suggestions }, error }, now);

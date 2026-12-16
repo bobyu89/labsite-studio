@@ -7,8 +7,8 @@
 //          (journal / conference, the Chinese list for Chinese papers), on the
 //          Chinese and the English page, formatted like the entries already
 //          there; or into a publication data file (data/*.json) when the site
-//          renders its list from one. Nothing the platform does not have is
-//          ever removed. A paper sync added is updated when the platform's
+//          renders its list from one. A complete result can withdraw a uniquely
+//          identified sync-owned entry. A paper is updated when the platform's
 //          record changes; one the teacher deleted from the site stays deleted.
 //   成員   current students into the members list, graduates into 畢業成員
 //          (when the site has one). A person sync added and the platform no
@@ -28,6 +28,7 @@ import { siteIndex, isListed } from "./bibImport.js";
 import { yearOf } from "./pubExport.js";
 import { safeEdit } from "./remoteEdit.js";
 import { pageLabel } from "./labels.js";
+import { rememberEntry, knownPlaces, identify } from "./syncOwnership.js";
 
 export const SYNC_ACTOR = "研究平台同步";
 export const PUBLICATION_PAGE = /(^|\/)(publications?|conferences?|papers?|pubs)\.html?$/i;
@@ -40,7 +41,6 @@ const squash = (t) =>
     .toLowerCase()
     .normalize("NFKD")
     .replace(/[^\p{L}\p{N}]+/gu, "");
-const titleKey = (t) => squash(t).slice(0, 60);
 const CJK = /[㐀-鿿]/;
 const isEn = (path) => path.startsWith("en/");
 const where = (path) => pageLabel(path) + (isEn(path) ? "（英文）" : "");
@@ -77,6 +77,8 @@ export function cleanSiteData(raw) {
   const year = (v) => (Number.isInteger(v) && v > 1900 && v < 2200 ? v : null);
   return {
     version: 1,
+    complete: !!raw.totals && Array.isArray(raw.publications) && raw.totals.publications===raw.publications.length &&
+      Array.isArray(raw.members) && raw.totals.members===raw.members.length && raw.publications.length<=3000 && raw.members.length<=500,
     generated_at: str(raw.generated_at, 40),
     teacher: {
       name: str(t.name, 80) || "",
@@ -276,17 +278,40 @@ function addPub(doc, list, p) {
   return ok;
 }
 
-// The entry for `old` ({ title, doi }) in any publication list of the page.
-function findPub(doc, old) {
-  const key = titleKey(old.title);
-  const doi = String(old.doi || "").toLowerCase();
-  for (const list of publicationLists(doc)) {
-    const section = sectionElements(doc)[list.section];
-    const items = [...nodeAt(section, list.path).children];
-    const index = items.findIndex((el) => (doi && el.innerHTML.toLowerCase().includes(doi)) || (key.length >= 12 && squash(el.textContent).includes(key)));
-    if (index >= 0) return { list, section, index };
+// Withdrawals are more conservative than adding an entry. Match its whole title and DOI, not a
+// truncated title prefix. A changed or ambiguous entry needs human review. The marker includes
+// the exact item we inserted except for a list's shifting number.
+const normalizedDoi = (s) => String(s || "").trim().replace(/^https?:\/\/(?:dx\.)?doi\.org\//i,"").toLowerCase();
+const itemMark = (el) => sig([collapse(el.textContent).replace(/^\d+[.、)]\s*/,""),[...el.querySelectorAll("a[href]")].map(a=>a.getAttribute("href"))]);
+function withdrawalHits(doc, rec) {
+  const full=squash(rec.title);
+  const doi=normalizedDoi(rec.doi);
+  const hits=[];
+  for(const list of publicationLists(doc)){
+    const section=sectionElements(doc)[list.section];
+    const container=nodeAt(section,list.path);
+    [...container.children].forEach((item,index)=>{
+      const text=squash(item.textContent);
+      const exactDoi=!!doi && [...item.querySelectorAll("a[href]")].some(a=>normalizedDoi(a.getAttribute("href"))===doi);
+      if (exactDoi || (full && text.includes(full))) hits.push({list,section,index,proof:itemMark(item),full:!!full && text.includes(full),exactDoi});
+    });
   }
-  return null;
+  return hits;
+}
+
+function publicationItem(doc, versions) {
+  return identify(versions, (v,place) => withdrawalHits(doc,v).map(hit => ({
+    key:[hit.list.section,...hit.list.path,hit.index].join("."),
+    valid:hit.full && (place.proof ? hit.proof===place.proof : hit.exactDoi),
+    hit,
+  })));
+}
+function publicationRow(rows, versions) {
+  return identify(versions, (v,place) => rows.flatMap((row,index) => {
+    const title=squash(row.title)===squash(v.title);
+    const doi=!!v.doi && normalizedDoi(row.doi)===normalizedDoi(v.doi);
+    return title || doi ? [{ key:index, valid:title && (place.proof ? sig(row)===place.proof : doi), hit:{index} }] : [];
+  }));
 }
 
 /* ------------------------------------------------ publication data files */
@@ -363,6 +388,28 @@ function findMember(doc, targets, name) {
     if (index >= 0) return { target: t, section, index, alumni: t === targets.alumni };
   }
   return null;
+}
+
+function memberItem(doc, targets, rec, path) {
+  const versions=knownPlaces(rec).get(path) || [];
+  // Legacy records only stored one name per language. They still require a unique match.
+  for (const v of [rec,...(rec.history || [])]) {
+    if (!v.places && v.owned) versions.push({version:v,place:{}});
+  }
+  return identify(versions, (v,place) => {
+    const name=place.name || (isEn(path) ? v.name_en || v.name : v.name);
+    return [...targets.current,...(targets.alumni ? [targets.alumni] : [])].flatMap(t => {
+      const section=sectionElements(doc)[t.section];
+      return [...nodeAt(section,t.path).children].flatMap((item,index) => {
+        if (!sameName(itemName(item),name)) return [];
+        return [{
+          key:[t.section,...t.path,index].join("."),
+          valid:!place.proof || place.proof===itemMark(item),
+          hit:{ target:t,section,index,alumni:t===targets.alumni },
+        }];
+      });
+    });
+  });
 }
 
 const RESEARCH_HEADING = /研究方向|研究主題|研究興趣|研究簡介|研究領域|research/i;
@@ -667,12 +714,13 @@ export function planSync({ texts, data, map: oldMap = {}, mode = "manual" }) {
     }
     let all = true;
     for (const path of memberPages) {
-      const en = isEn(path);
-      const name = en ? rec.name_en || rec.name : rec.name;
       const doc = docOf(path);
-      if (!findMember(doc, memberTargets(doc, names), name)) continue;
+      const match = memberItem(doc,memberTargets(doc,names),rec,path);
+      if (match === null) continue;
+      if (match === false) { all=false; continue; }
+      const name = itemName(nodeAt(match.section,match.target.path).children[match.index]);
       const ok = edit(path, (d) => {
-        const hit = findMember(d, memberTargets(d, names), name);
+        const hit = memberItem(d,memberTargets(d,names),rec,path);
         return hit ? dropItem(hit.section, hit.target.path, hit.index) : false;
       });
       if (ok) note("remove", "member", name, path, "m:" + id);
@@ -702,14 +750,24 @@ export function planSync({ texts, data, map: oldMap = {}, mode = "manual" }) {
       }
       let owned = rec ? rec.owned : null;
       let touched = false;
+      const written = [];
+      const remember = (path, name) => {
+        const doc = docOf(path);
+        const match = findMember(doc,memberTargets(doc,names),name);
+        const item = match && nodeAt(match.section,match.target.path).children[match.index];
+        written.push({ page:path, name, proof:item ? itemMark(item) : null });
+      };
       for (const path of memberPages) {
         const en = isEn(path);
         const words = memberWords(m, en);
-        const old = rec ? (en ? rec.name_en || rec.name : rec.name) : null;
         const doc = docOf(path);
         const targets = memberTargets(doc, names);
         if (!targets.current.length && !targets.alumni) continue;
-        const existing = findMember(doc, targets, old || words.name) || (old ? findMember(doc, targets, words.name) : null);
+        const existing = rec ? memberItem(doc,targets,rec,path) : findMember(doc, targets, words.name);
+        if (existing === false) {
+          suggestions.push(`「${words.name}」的成員卡片重複或已編輯，沒辦法自動改，請核對「${where(path)}」。`);
+          continue;
+        }
         if (existing && !rec) {
           // Already on the site, entered by hand: left as it is.
           owned = owned ?? false;
@@ -720,12 +778,13 @@ export function planSync({ texts, data, map: oldMap = {}, mode = "manual" }) {
         const wantAlumni = !m.current;
         if (existing && existing.alumni === wantAlumni) {
           const ok = edit(path, (d) => {
-            const hit = findMember(d, memberTargets(d, names), old || words.name);
+            const hit = memberItem(d,memberTargets(d,names),rec,path);
             if (!hit) return false;
             const item = nodeAt(hit.section, hit.target.path).children[hit.index];
             return wantAlumni ? fillAlumnus(item, m, en) : fillMember(item, words);
           });
           if (ok) {
+            remember(path,words.name);
             note("update", "member", words.name, path, "m:" + m.id);
             touched = true;
           }
@@ -735,7 +794,7 @@ export function planSync({ texts, data, map: oldMap = {}, mode = "manual" }) {
           // Graduated and this page has no 畢業成員: off the current list.
           if (existing) {
             const ok = edit(path, (d) => {
-              const hit = findMember(d, memberTargets(d, names), old || words.name);
+              const hit = memberItem(d,memberTargets(d,names),rec,path);
               return hit ? dropItem(hit.section, hit.target.path, hit.index) : false;
             });
             if (ok) {
@@ -748,7 +807,7 @@ export function planSync({ texts, data, map: oldMap = {}, mode = "manual" }) {
         const ok = edit(path, (d) => {
           const tg = memberTargets(d, names);
           if (existing) {
-            const hit = findMember(d, tg, old || words.name);
+            const hit = memberItem(d,tg,rec,path);
             if (hit) dropItem(hit.section, hit.target.path, hit.index);
           }
           if (wantAlumni) {
@@ -763,19 +822,59 @@ export function planSync({ texts, data, map: oldMap = {}, mode = "manual" }) {
           return fillMember(container.children[container.children.length - 1], words);
         });
         if (ok) {
+          remember(path,words.name);
           note(existing ? "update" : "add", "member", words.name + (wantAlumni ? "（畢業成員）" : ""), path, "m:" + m.id);
           owned = true;
           touched = true;
         }
       }
       if (owned === null && !touched) continue;
-      map.members[m.id] = { name: m.name, name_en: m.name_en, sig: touched || owned === false || rec ? s : rec?.sig, owned: !!owned };
+      if (touched || !rec) map.members[m.id] = rememberEntry(rec,{
+        name:m.name, name_en:m.name_en, sig:s, owned:!!owned, places:written,
+      });
     }
     if (noAlumni) suggestions.push(`研究平台有 ${noAlumni} 位畢業成員，網站沒有「畢業成員」清單，所以沒有放上。需要的話可以在成員頁加一個畢業成員區塊。`);
     if (noList) suggestions.push(`研究平台有 ${noList} 位成員，網站找不到成員頁（members.html），所以沒有放上。`);
   }
 
   /* ---- 論文 ---- */
+  // Never infer a removal from partial data or from a legacy source that did not supply totals.
+  if (data.complete) {
+    const present=new Set(data.publications.map(p=>p.id));
+    for (const [id,rec] of Object.entries(map.pubs)) {
+      if (present.has(id)) continue;
+      let unresolved=false;
+      for (const [path,versions] of knownPlaces(rec)) {
+        if (!(path in now)) continue;
+        if (versions[0].place.file) {
+          const reader=readPubData(now[path]);
+          if (!reader) {unresolved=true;continue}
+          const rows=reader.data.publications;
+          const match=publicationRow(rows,versions);
+          if (match===null) continue;
+          if (!match) { unresolved=true; continue; }
+          rows.splice(match.index,1);
+          now[path]=reader.write(reader.data);
+          note("remove","pub",rec.title,null,"p:"+id,{where:"論文資料檔"});
+        } else {
+          const match=publicationItem(docOf(path),versions);
+          if (match===null) continue;
+          if (!match) { unresolved=true; continue; }
+          const ok=edit(path,d=>{
+            const hit=publicationItem(d,versions);
+            if (!hit || !dropItem(hit.section,hit.list.path,hit.index)) return false;
+            const container=nodeAt(hit.section,hit.list.path);
+            if (container) renumberLoose(container);
+            return true;
+          });
+          if (ok) note("remove","pub",rec.title,path,"p:"+id);
+          else unresolved=true;
+        }
+      }
+      if (unresolved) suggestions.push(`有一筆已停止公開的成果沒辦法自動改。請檢查「${rec.title}」是否重複或曾手動編輯。`);
+      else delete map.pubs[id];
+    }
+  }
   if (mode !== "removals") {
     const pubPages = pages.filter((p) => PUBLICATION_PAGE.test(p));
     const dataFiles = Object.keys(texts).filter((p) => PUB_DATA_FILE.test(p) && readPubData(texts[p]));
@@ -799,24 +898,30 @@ export function planSync({ texts, data, map: oldMap = {}, mode = "manual" }) {
       let touched = false;
       if (rec) {
         // Sync put it there before and the platform changed it: replace our entry.
-        let found = 0;
-        for (const place of rec.places || []) {
+        let found = 0, blocked = false;
+        for (const [path, versions] of knownPlaces(rec)) {
+          const {place} = versions[0];
+          if (typeof now[path] !== "string") continue;
           if (place.file) {
-            const r = readPubData(now[place.file] || "");
-            const i = r ? r.data.publications.findIndex((e) => (rec.doi && String(e.doi || "").toLowerCase() === rec.doi.toLowerCase()) || titleKey(e.title) === titleKey(rec.title)) : -1;
-            if (i < 0) continue;
+            const r = readPubData(now[path]);
+            const match = r && publicationRow(r.data.publications,versions);
+            if (!r || match === false) { blocked = true; continue; }
+            if (match === null) continue;
+            const i = match.index;
             found++;
             r.data.publications[i] = pubDataEntry(p, r.data.publications[i], data.generated_at);
             now[place.file] = r.write(r.data);
-            places.push(place);
+            places.push({...place,proof:sig(r.data.publications[i])});
             note("update", "pub", p.title, null, "p:" + p.id, { where: "論文資料檔" });
             touched = true;
             continue;
           }
-          if (typeof now[place.page] !== "string" || !findPub(docOf(place.page), rec)) continue;
+          const match = publicationItem(docOf(path),versions);
+          if (match === false) { blocked = true; continue; }
+          if (match === null) continue;
           found++;
           const ok = edit(place.page, (d) => {
-            const hit = findPub(d, rec);
+            const hit = publicationItem(d,versions);
             if (!hit) return false;
             const container = nodeAt(hit.section, hit.list.path);
             const oldItem = container.children[hit.index];
@@ -825,17 +930,19 @@ export function planSync({ texts, data, map: oldMap = {}, mode = "manual" }) {
             return at >= 0 ? dropItem(hit.section, hit.list.path, at) : false;
           });
           if (ok) {
-            places.push(place);
+            const hits=withdrawalHits(docOf(place.page),p);
+            places.push({...place,proof:hits.length===1?hits[0].proof:null});
             note("update", "pub", p.title, place.page, "p:" + p.id);
             touched = true;
           }
         }
-        if (!found) {
+        if (blocked) suggestions.push(`「${rec.title}」有重複或手動改寫的書目，沒辦法自動改。請先核對網站上的註記。`);
+        if (!found && !blocked) {
           // The teacher deleted it from the site: it stays deleted.
           map.pubs[p.id] = { ...rec, gone: true };
           continue;
         }
-        map.pubs[p.id] = { title: p.title, doi: p.doi, sig: touched ? s : rec.sig, places: places.length ? places : rec.places };
+        if (touched) map.pubs[p.id] = rememberEntry(rec,{ title:p.title,doi:p.doi,sig:blocked ? null : s,places });
         if (touched) refresh();
         continue;
       }
@@ -851,7 +958,7 @@ export function planSync({ texts, data, map: oldMap = {}, mode = "manual" }) {
           const at = r.data.publications.findIndex((e) => pubDataYear(e) && pubDataYear(e) <= y);
           r.data.publications.splice(at < 0 ? r.data.publications.length : at, 0, entry);
           now[file] = r.write(r.data);
-          places.push({ file });
+          places.push({ file, proof:sig(entry) });
           note("add", "pub", p.title, null, "p:" + p.id, { where: "論文資料檔（中英文頁共用）" });
           placed = true;
         }
@@ -868,7 +975,8 @@ export function planSync({ texts, data, map: oldMap = {}, mode = "manual" }) {
             return list ? addPub(d, list, p) : false;
           });
           if (ok) {
-            places.push({ page: best.path, heading: best.list.heading });
+            const hits=withdrawalHits(docOf(best.path),p);
+            places.push({ page: best.path, heading: best.list.heading, proof:hits.length===1?hits[0].proof:null });
             note("add", "pub", p.title, best.path, "p:" + p.id);
             placed = true;
           }

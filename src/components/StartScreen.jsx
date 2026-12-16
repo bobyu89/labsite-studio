@@ -55,6 +55,12 @@ export function countStartOpen() {
 // tiles: [{ id, icon, title, text, run, tone? }]
 // first: { steps: [{ id, title, text, done, actions: [{ label, run, primary? }] }] } — 第一次使用
 export default function StartScreen({ siteName, status, notices = [], tiles, onClose, onTour, first }) {
+  const dialog = React.useRef(null);
+  React.useLayoutEffect(() => {
+    const node = dialog.current;
+    if (!node.open) node.showModal();
+    return () => node.close();
+  }, []);
   const [skip, setSkip] = React.useState(startSkipped());
   const [full, setFull] = React.useState(() => store.get(FULL_KEY) === "1");
   const core = [...tiles.filter((t) => CORE_TILES.includes(t.id)), ...FILL_TILES.map((id) => tiles.find((t) => t.id === id)).filter(Boolean)].slice(0, 6);
@@ -62,7 +68,8 @@ export default function StartScreen({ siteName, status, notices = [], tiles, onC
   const hidden = tiles.length - shown.length;
   const firstLeft = first ? first.steps.filter((x) => !x.done).length : 0;
   return (
-    <div className="start-screen" role="dialog" aria-modal="true" aria-labelledby="start-title">
+    <dialog ref={dialog} className="start-screen" aria-labelledby="start-title"
+      onCancel={(event) => { event.preventDefault(); onClose(); }}>
       <div className="start-card">
         <button type="button" className="start-x" aria-label="直接進入編輯畫面" onClick={onClose}>
           <X size={20} />
@@ -163,6 +170,6 @@ export default function StartScreen({ siteName, status, notices = [], tiles, onC
           </label>
         </div>
       </div>
-    </div>
+    </dialog>
   );
 }

@@ -1,6 +1,4 @@
-// 排程發布: pick a time; at that time the site's latest saved version goes
-// live, as if 發布 had been pressed then (cloud/src/schedule.js, checked
-// every 10 minutes). Shown from the 發布 dialog; cancelled from the bar.
+// The approved version is frozen at review. The Worker rechecks both pointers and the editor role.
 import React, { useEffect, useState } from "react";
 import { Button } from "@radix-ui/themes";
 import { CalendarCheck } from "@phosphor-icons/react";
@@ -8,33 +6,31 @@ import { Modal } from "./ui";
 
 const pad = (n) => String(n).padStart(2, "0");
 const local = (t) => {
-  const d = new Date(t);
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  const d = new Date(t+8*3600_000);
+  return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}T${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`;
 };
 export const scheduleText = (t) =>
-  new Intl.DateTimeFormat("zh-TW", { month: "numeric", day: "numeric", weekday: "short", hour: "2-digit", minute: "2-digit" }).format(t);
+  new Intl.DateTimeFormat("zh-TW", { timeZone:"Asia/Taipei", month: "numeric", day: "numeric", weekday: "short", hour: "2-digit", minute: "2-digit" }).format(t);
 
-export default function ScheduleDialog({ p, open, onClose }) {
+export default function ScheduleDialog({ p, expected, open, onClose }) {
   const [when, setWhen] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   useEffect(() => {
     if (!open) return;
     // Tomorrow at 9:00 by default.
-    const d = new Date(Date.now() + 86400000);
-    d.setHours(9, 0, 0, 0);
-    setWhen(local(d));
+    setWhen(local(Date.now() + 86400000).slice(0,10) + "T09:00");
     setError(null);
   }, [open]);
-  const at = when ? new Date(when).getTime() : NaN;
+  const at = when ? new Date(when + "+08:00").getTime() : NaN;
   const go = async () => {
     setBusy(true);
     setError(null);
     try {
-      if (p.anyDirty && !(await p.saveAll())) return;
-      await p.cloudCalls.schedulePublish(p.cloudSite.id, at);
+      if (!expected?.draft || p.anyDirty) throw new Error("請先保存修改，重新確認發布內容。");
+      await p.cloudCalls.schedulePublish(p.cloudSite.id, at, expected);
       await p.refreshCloud();
-      p.notify(`已預約 ${scheduleText(at)} 發布。時間到了，最新存好的內容會自動上線。`);
+      p.notify(`已預約 ${scheduleText(at)} 發布。預約後如有修改，請重新確認。`);
       onClose();
     } catch (e) {
       setError(e.message);
@@ -43,15 +39,15 @@ export default function ScheduleDialog({ p, open, onClose }) {
     }
   };
   return (
-    <Modal open={open} onClose={onClose} title="預約時間發布" description="時間到了，網站會自動更新成那時最新存好的內容。">
+    <Modal open={open} onClose={onClose} title="預約時間發布" description={`只發布已確認的版本 ${expected?.draft?.slice(0,7) || ""}。`}>
       <div className="schedule-dialog">
         <label className="field">
-          <span>發布時間</span>
+          <span>發布時間（台北時間）</span>
           <input type="datetime-local" value={when} min={local(Date.now() + 120000)} onChange={(e) => setWhen(e.target.value)} />
         </label>
         <ul className="small-note schedule-notes">
           <li>系統每 10 分鐘檢查一次，最多晚 10 分鐘上線。</li>
-          <li>預約之後還可以繼續修改，時間到時一起上線；不想要了，可以在上方按「取消預約」。</li>
+          <li>若草稿、公開版本或發布權限改變，預約會暫停。檢查內容後請重新預約。</li>
           <li>時間到之前按「發布」，預約會自動取消。</li>
         </ul>
         {error && <p className="small-note error-text">{error}</p>}

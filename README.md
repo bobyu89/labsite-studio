@@ -1,5 +1,7 @@
 # LabSite Studio
 
+雲端版本的老師登入、固定版發布、私有 GitHub 備份、ZIP 校驗和研究室平台同步，請見 [雲端維護說明](cloud/README.md)。本機可用 Node 24 執行 `npm run backup:verify -- site.zip` 檢查新版備份。
+
 研究室網站工作台。核心是**真實網站模式**：直接開啟 `sung-lab-website`、`ycho-lab-website` 這類靜態網站的原始檔，用拖拉與表單修改內容，寫回原檔；設計、腳本與其餘原始碼一字不改。範例模式（虛構的「知行研究室」）仍保留，並改用 IndexedDB 保存草稿。
 
 **線上版**：<https://bobyu89.github.io/labsite-studio/>（推到 `main` 會由 GitHub Actions 自動建置部署）。

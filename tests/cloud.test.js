@@ -14,6 +14,7 @@ import {
   history,
   resolveRef,
   getSite,
+  expectedVersion,
   addMember,
   sitesFor,
   canEdit,
@@ -21,7 +22,7 @@ import {
 import { parseTar, stripTopDir } from "../cloud/src/tar.js";
 import { zip, crc32 } from "../cloud/src/zip.js";
 import { verifyAccessJwt, currentUser, _resetCertCache } from "../cloud/src/auth.js";
-import { fetchRepoFiles, backupToGitHub, backupAll } from "../cloud/src/github.js";
+import { fetchRepoFiles, backupToGitHub, backupAll, backupAdminView, backupState } from "../cloud/src/github.js";
 import { createApp } from "../cloud/src/api.js";
 import { serve, route } from "../cloud/src/sites.js";
 import { moveSitesOffSheets, SHEET_ACTOR } from "../cloud/src/sheets.js";
@@ -322,17 +323,28 @@ async function gitSha(text) {
   return createHash("sha1").update(Buffer.concat([Buffer.from(`blob ${bytes.length}\0`), Buffer.from(bytes)])).digest("hex");
 }
 // A GitHub repository holding `files` ({ path: text }) on `branch`.
-async function githubRepoRoutes(files, branch = "master") {
-  let blobs = 0;
+async function githubRepoRoutes(files, branch = "master", options = {}) {
+  let head="gh-head", next=[];
   const listing = await Promise.all(Object.entries(files).map(async ([path, text]) => ({ path, type: "blob", sha: await gitSha(text) })));
   return scriptedFetch([
-    [`/git/ref/heads/${branch}`, { json: { object: { sha: "gh-head" } } }],
+    [/^https:\/\/api\.github\.com\/repos\/[^/]+\/[^/]+$/, { json:options.meta || {private:true,has_pages:false},
+      headers:{"github-authentication-token-expiration":"2027-01-15 18:00:00 UTC"} }],
+    [`/git/ref/heads/${branch}`, () => ({json:{object:{sha:head}}})],
     ["/git/commits/gh-head", { json: { tree: { sha: "gh-tree" } } }],
-    ["/git/trees/gh-tree?recursive=1", { json: { tree: listing, truncated: false } }],
-    ["/git/blobs", () => ({ json: { sha: "gh-blob-" + ++blobs } })],
-    ["/git/trees", { json: { sha: "gh-tree-2" } }],
-    ["/git/commits", { json: { sha: "gh-commit-2" } }],
-    [`/git/refs/heads/${branch}`, { json: {} }],
+    ["/git/trees/gh-tree?recursive=1", { json: { tree: listing, truncated: !!options.truncated } }],
+    ["/git/blobs", async (_,req) => ({ json: { sha: await gitSha(Buffer.from(JSON.parse(req.body).content,"base64").toString("utf8")) } })],
+    ["/git/trees/gh-tree-2?recursive=1", ()=>({json:{tree:options.corrupt ? [] : next, truncated:false}})],
+    ["/git/trees", (_,req)=>{
+      const entries = new Map(listing.map(e=>[e.path,e]));
+      for (const item of JSON.parse(req.body).tree) {
+        if (item.sha) entries.set(item.path,item);
+        else entries.delete(item.path);
+      }
+      next = [...entries.values()];
+      return {json:{sha:"gh-tree-2"}};
+    }],
+    ["/git/commits", { json: { sha: "gh-commit-2",tree:{sha:"gh-tree-2"} } }],
+    [`/git/refs/heads/${branch}`, (_,req)=>{ if(!options.stale) head=JSON.parse(req.body).sha; return {json:{}} }],
   ]);
 }
 const SEED_FILES = { "index.html": "<h1>首頁</h1>", "en/index.html": "<h1>Home</h1>", "css/main.css": "body{}" };
@@ -348,22 +360,17 @@ test("backup mirrors the latest saved version as one GitHub commit: only changed
   // Not published yet: the saved work is backed up anyway.
   const gh = await githubRepoRoutes(SEED_FILES);
   assert.equal(await backupToGitHub(env, site.id, gh), "ok");
-  const steps = gh.calls.map((c) => c.method + " " + c.url.replace("https://api.github.com/repos/bobyu89/sung-lab-website/", ""));
+  const steps = gh.calls.map((c) => c.method + " " + c.url.replace("https://api.github.com/repos/bobyu89/sung-lab-website", ""));
   assert.deepEqual(steps, [
-    "GET git/ref/heads/master",
-    "GET git/commits/gh-head",
-    "GET git/trees/gh-tree?recursive=1",
-    "POST git/blobs",
-    "POST git/blobs",
-    "POST git/trees",
-    "POST git/commits",
-    "PATCH git/refs/heads/master",
+    "GET ", "GET /git/ref/heads/master", "GET /git/commits/gh-head", "GET /git/trees/gh-tree?recursive=1",
+    "POST /git/blobs","POST /git/blobs","POST /git/trees","GET /git/trees/gh-tree-2?recursive=1",
+    "POST /git/commits","GET ","PATCH /git/refs/heads/master","GET /git/ref/heads/master",
   ]);
-  const tree = JSON.parse(gh.calls[5].body);
+  const tree = JSON.parse(gh.calls[6].body);
   assert.equal(tree.base_tree, "gh-tree");
-  assert.deepEqual(tree.tree.map((e) => [e.path, e.sha]), [["css/main.css", null], ["assets/n.png", "gh-blob-1"], ["index.html", "gh-blob-2"]]);
-  assert.deepEqual(JSON.parse(gh.calls[7].body), { sha: "gh-commit-2" }, "fast-forward only, no force");
-  assert.match(JSON.parse(gh.calls[6].body).message, /改首頁.*teacher@lab\.tw/);
+  assert.deepEqual(tree.tree.map((e) => [e.path, e.sha]), [["css/main.css", null], ["assets/n.png", await gitSha("png")], ["index.html", await gitSha("v2")]]);
+  assert.deepEqual(JSON.parse(gh.calls[10].body), { sha: "gh-commit-2", force:false }, "fast-forward only");
+  assert.doesNotMatch(JSON.parse(gh.calls[8].body).message, /改首頁|teacher@lab\.tw/);
   const after = await getSite(env, site.id);
   assert.equal(after.backup_status, "ok");
   assert.equal(after.backup_commit, after.draft_commit);
@@ -379,8 +386,8 @@ test("backup: skipped without a token, errors recorded, big changes go in batche
   await commitChanges(env, site.id, { files: [file("index.html", "v2")], author: "a", message: "m" });
   assert.equal(await backupToGitHub(env, site.id, scriptedFetch([])), "skipped");
   env.GITHUB_BACKUP_TOKEN = "t";
-  assert.equal(await backupToGitHub(env, site.id, scriptedFetch([["/git/ref/", { status: 401, json: { message: "Bad credentials" } }]])), "error");
-  assert.match((await getSite(env, site.id)).backup_error, /401 Bad credentials/);
+  assert.equal(await backupToGitHub(env, site.id, scriptedFetch([["/repos/", { status: 401, json: { message: "Bad credentials" } }]])), "error");
+  assert.match((await getSite(env, site.id)).backup_error, /401 權杖無效/);
   // 5 changed files, 2 per run: three runs; files GitHub already has are not sent again.
   const many = Array.from({ length: 5 }, (_, i) => file(`p${i}.html`, String(i)));
   await commitChanges(env, site.id, { files: many, author: "a", message: "big" });
@@ -405,7 +412,119 @@ test("backup: skipped without a token, errors recorded, big changes go in batche
   assert.equal(await backupToGitHub(env, tpl.id, gh), "ok");
   const t = JSON.parse(gh.calls.find((c) => c.method === "POST" && c.url.endsWith("/git/trees")).body);
   assert.deepEqual(t.tree.map((e) => e.path), ["sites/lin/index.html"], "other sites and the README are left alone");
-  assert.match(gh.calls[0].url, /bobyu89\/labsite-backups\/git\/ref\/heads\/main/);
+  assert.match(gh.calls[1].url, /bobyu89\/labsite-backups\/git\/ref\/heads\/main/);
+});
+
+test("a GitHub import is not a backup receipt, and changing the destination invalidates verification",async()=>{
+  const env=fakeEnv({GITHUB_BACKUP_TOKEN:"test-credential", BACKUP_SHARED_ONLY:"true", BACKUP_REPO:"private/vault"});
+  const site=await seed(env,{githubRepo:"o/original",githubBranch:"master"});
+  assert.equal(site.draft_commit,site.backup_commit);
+  assert.equal(backupState(env,site),"pending");
+  const gh=await githubRepoRoutes({"README.md":"keep", "sites/other/index.html":"keep"},"main");
+  assert.deepEqual(await backupAll(env,gh),[["sung","ok"]]);
+  assert.ok(gh.calls.every(c=>c.url.startsWith("https://api.github.com/repos/private/vault")));
+  const tree=JSON.parse(gh.calls.find(c=>c.method==="POST"&&c.url.endsWith("/git/trees")).body).tree;
+  assert.deepEqual(tree.map(e=>e.path).sort(),Object.keys(SEED_FILES).map(p=>"sites/sung/"+p).sort());
+  const verified=await getSite(env,site.id);
+  assert.equal(backupState(env,verified),"ok");
+  assert.equal(verified.backup_head,"gh-commit-2");
+  assert.equal(backupState(env,verified,verified.backup_at+86400_000),"pending");
+  assert.equal(backupState(env,{...verified,backup_head:null}),"pending");
+  for (const override of [{BACKUP_BRANCH:"new"}, {BACKUP_REPO:"private/other"}, {BACKUP_REPO:""}]) {
+    const other={...env,...override};
+    const [view]=(await backupAdminView(other)).sites;
+    assert.equal(view.head,null);
+    assert.equal(view.status,"pending");
+  }
+  const other=await githubRepoRoutes({"sites/sung/index.html":"別人還在改的內容"},"main");
+  assert.deepEqual(await backupAll({...env,BACKUP_REPO:"private/other"},other),[["sung","error"]]);
+  assert.ok(other.calls.every(c=>c.method==="GET"));
+  const noBackup=await githubRepoRoutes({},"master");
+  assert.equal(await backupToGitHub({...env,BACKUP_REPO:""},site.id,noBackup),"skipped");
+  assert.equal(noBackup.calls.length,0);
+});
+
+test("daily verification checks even an unchanged draft and requires explicit Pages status",async()=>{
+  const env=fakeEnv({GITHUB_BACKUP_TOKEN:"test-credential",BACKUP_SHARED_ONLY:"true",BACKUP_REPO:"private/vault"});
+  const site=await seed(env,{githubRepo:"o/public",githubBranch:"main"});
+  const same=await githubRepoRoutes(Object.fromEntries(Object.entries(SEED_FILES).map(([k,v])=>["sites/sung/"+k,v])),"main");
+  assert.deepEqual(await backupAll(env,same),[["sung","ok"]]);
+  assert.ok(same.calls.every(c=>c.method==="GET"));
+  await env.DB.prepare("UPDATE sites SET backup_at=? WHERE id=?").bind(Date.now()-25*3600_000,site.id).run();
+  const changed=await githubRepoRoutes({},"main",{meta:{private:true}});
+  assert.deepEqual(await backupAll(env,changed),[["sung","error"]]);
+  assert.equal(changed.calls.length,1);
+  assert.equal((await backupAdminView(env)).sites[0].status,"error");
+});
+
+test("backup rejects a non-private, Pages, read-only or ambiguous repository before touching its contents", async()=>{
+  for(const meta of [{private:false},{private:true,visibility:"internal"},{private:true,has_pages:true},{private:true,archived:true},{}]) {
+    const env=fakeEnv({GITHUB_BACKUP_TOKEN:"test-credential"});
+    const site=await seed(env,{githubRepo:"o/a",githubBranch:"master"});
+    await commitChanges(env,site.id,{files:[file("index.html","未發表的內容")],author:"teacher@lab.tw",message:"私人草稿"});
+    const gh=await githubRepoRoutes(SEED_FILES,"master",{meta});
+    assert.equal(await backupToGitHub(env,site.id,gh),"error");
+    assert.equal(gh.calls.length,1);
+    assert.equal(gh.calls[0].method,"GET");
+    assert.equal((await getSite(env,site.id)).backup_commit,site.backup_commit);
+    assert.match((await getSite(env,site.id)).backup_error,/私人儲存庫/);
+  }
+});
+
+test("backup fails closed on a truncated listing, external edits, corrupt trees or a moving branch",async()=>{
+  for(const mode of ["truncated","drift","corrupt","stale"]) {
+    const env=fakeEnv({GITHUB_BACKUP_TOKEN:"test-credential"});
+    const site=await seed(env,{githubRepo:"o/a",githubBranch:"master"});
+    await commitChanges(env,site.id,{files:[file("index.html","v2")],author:"t",message:"草稿"});
+    const gh=await githubRepoRoutes(mode==="drift" ? {...SEED_FILES,"en/index.html":"GitHub 改過了"} : SEED_FILES,"master",{[mode]:true});
+    assert.equal(await backupToGitHub(env,site.id,gh),"error",mode);
+    if(mode!=="stale") assert.equal(gh.calls.filter(c=>c.method==="PATCH").length,0);
+    const after=await getSite(env,site.id);
+    assert.equal(after.backup_commit,site.backup_commit);
+    assert.equal(after.backup_status,"error");
+  }
+});
+
+test("backup never deletes an unmanaged file, reports expiry, and manual verification checks an unchanged draft",async()=>{
+  const env=fakeEnv({GITHUB_BACKUP_TOKEN:"test-credential"});
+  const site=await seed(env,{githubRepo:"o/a",githubBranch:"master"});
+  await commitChanges(env,site.id,{files:[file("index.html","v2")],author:"t",message:"修改"});
+  const extra={"README.md":"說明",".github/config.yml":"保持不變","new.txt":"其他資料"};
+  const gh=await githubRepoRoutes({...SEED_FILES,...extra});
+  assert.equal(await backupToGitHub(env,site.id,gh),"ok");
+  const edited=JSON.parse(gh.calls.find(c=>c.method==="POST" && c.url.endsWith("/git/trees")).body);
+  assert.deepEqual(edited.tree.map(f=>f.path),["index.html"]);
+  const view=await backupAdminView(env);
+  assert.equal(view.expiresAt,Date.parse("2027-01-15T18:00:00Z"));
+  assert.ok(!JSON.stringify(view).includes(env.GITHUB_BACKUP_TOKEN));
+  const again=await githubRepoRoutes({...SEED_FILES,...extra,"index.html":"v2"});
+  assert.deepEqual(await backupAll(env,again,{verify:true}),[["sung","ok"]]);
+  assert.ok(again.calls.length>1 && again.calls.every(c=>c.method==="GET"));
+});
+
+test("backup verifies the saved bytes and never certifies a different draft that arrived during upload",async()=>{
+  for(const mode of ["missing","edit"]) {
+    const env=fakeEnv({GITHUB_BACKUP_TOKEN:"test-credential"});
+    const site=await seed(env,{githubRepo:"o/a",githubBranch:"master"});
+    const change=async(value)=>commitChanges(env,site.id,{files:[file("index.html",value)],author:"t",message:"變更"});
+    await change("新版本");
+    if(mode==="missing") env.BLOBS.store.delete("b/"+await sha256Hex("新版本"));
+    const gh=await githubRepoRoutes(SEED_FILES);
+    const changing=async (url,init)=>{
+      if(mode==="edit" && init.method==="PATCH") await change("後來的修改");
+      return gh(url,init);
+    };
+    assert.equal(await backupToGitHub(env,site.id,changing),mode==="edit"?"partial":"error");
+    const after=await getSite(env,site.id);
+    assert.notEqual(after.backup_commit,after.draft_commit);
+    if(mode==="missing") assert.ok(!gh.calls.some(c=>c.method!=="GET"));
+    else {
+      const retry=await githubRepoRoutes({...SEED_FILES,"index.html":"新版本"});
+      assert.equal(await backupToGitHub(env,site.id,retry),"ok","a new edit can safely follow our own previous batch");
+      const current=await getSite(env,site.id);
+      assert.equal(current.backup_commit,current.draft_commit);
+    }
+  }
 });
 
 test("hourly backup: only changed sites, oldest first, within one run's request budget", async () => {
@@ -444,7 +563,7 @@ test("API: pending lists what 發布 would put live, by person, and the files th
   const site = await seed(env);
   await addMember(env, site.id, "teacher@lab.tw", "admin@lab.tw");
   const call = api(env);
-  assert.deepEqual((await call("GET", `/api/sites/${site.id}/pending`, { as: "teacher@lab.tw" })).data, { commits: [], files: [] });
+  assert.deepEqual((await call("GET", `/api/sites/${site.id}/pending`, { as: "teacher@lab.tw" })).data, { commits: [], files: [], expected:{draft:site.draft_commit,published:site.published_commit} });
   await commitChanges(env, site.id, { files: [file("index.html", "v2")], author: "teacher@lab.tw", message: "修改 首頁" });
   await commitChanges(env, site.id, { files: [file("assets/a.png", "png"), { path: "css/main.css", delete: true }], author: "admin@lab.tw", message: "換 1 張圖片" });
   const r = await call("GET", `/api/sites/${site.id}/pending`, { as: "teacher@lab.tw" });
@@ -510,12 +629,12 @@ test("API: import, read, save with conflict detection, history, publish, restore
   ]);
   assert.equal(hist.data.commits[0].author, "admin@lab.tw");
 
-  const pub = await call("POST", `/api/sites/${id}/publish`, { body: {} });
+  const pub = await call("POST", `/api/sites/${id}/publish`, { body: { expected: (await call("GET", `/api/sites/${id}/pending`)).data.expected } });
   assert.equal(pub.status, 200);
   assert.equal(pub.data.site.unpublished, false);
   assert.equal(pub.data.site.backup.status, "skipped", "no backup token in this env");
 
-  const restored = await call("POST", `/api/sites/${id}/restore`, { body: { commit: hist.data.commits[1].id } });
+  const restored = await call("POST", `/api/sites/${id}/restore`, { body: { commit: hist.data.commits[1].id, expected: (await call("GET", `/api/sites/${id}/pending`)).data.expected } });
   assert.equal(restored.status, 200);
   assert.equal(restored.data.site.unpublished, true);
   assert.equal(dec.decode((await call("GET", `/api/sites/${id}/files/index.html`)).data), "<h1>宋</h1>");
@@ -544,7 +663,7 @@ test("API: permissions — sign-in required, teachers see and edit only their si
   assert.deepEqual(me.data.sites.map((s) => s.slug), ["sung"]);
   assert.equal((await call("GET", `/api/sites/${ycho.id}/tree`, t)).status, 403);
   assert.equal((await call("GET", `/api/sites/${sung.id}/tree`, t)).status, 200);
-  assert.equal((await call("POST", `/api/sites/${sung.id}/publish`, { ...t, body: {} })).status, 200, "teachers publish their own site");
+  assert.equal((await call("POST", `/api/sites/${sung.id}/publish`, { ...t, body: { expected: expectedVersion(sung) } })).status, 200, "teachers publish their own site");
   assert.equal((await call("POST", `/api/sites/${sung.id}/members`, { ...t, body: { email: "x@lab.tw" } })).status, 403);
   assert.equal((await call("POST", "/api/sites", { ...t, body: { github: "o/r" } })).status, 403);
   assert.equal((await call("GET", `/api/sites/${sung.id}`, t)).data.members, undefined, "member list is admin-only");
@@ -555,11 +674,11 @@ test("API: permissions — sign-in required, teachers see and edit only their si
   // Cross-origin writes (another site, or a sandboxed preview with Origin: null) are refused.
   for (const origin of ["null", "https://evil.example"])
     assert.equal(
-      (await call("POST", `/api/sites/${sung.id}/publish`, { body: {}, headers: { Origin: origin } })).status,
+      (await call("POST", `/api/sites/${sung.id}/publish`, { body: { expected: expectedVersion(sung) }, headers: { Origin: origin } })).status,
       403,
       origin,
     );
-  assert.equal((await call("POST", `/api/sites/${sung.id}/publish`, { body: {}, headers: { Origin: "http://localhost:8787" } })).status, 200);
+  assert.equal((await call("POST", `/api/sites/${sung.id}/publish`, { body: { expected: expectedVersion(sung) }, headers: { Origin: "http://localhost:8787" } })).status, 200);
   assert.equal((await call("GET", "/api/me", { headers: { Origin: "https://evil.example" } })).status, 200, "reads are not blocked");
 });
 
@@ -1169,11 +1288,11 @@ const FALLBACK_NEWS = [
 test("GitHub backup token: admin only, tested per repository, write-only, used by the backup", async () => {
   const GOOD = "github_pat_" + "a".repeat(40) + "Wx9z";
   const fetchImpl = scriptedFetch([
-    [/api\.github\.com\/repos\/bobyu89\/sung$/, (u, init) => (String(init.headers.Authorization).endsWith("Wx9z") ? { json: { permissions: { push: true } } } : { status: 401, json: {} })],
+    [/api\.github\.com\/repos\/bobyu89\/sung$/, (u, init) => (String(init.headers.Authorization).endsWith("Wx9z") ? { json: { private:true, has_pages:false, permissions: { push: true } } } : { status: 401, json: {} })],
     [/api\.github\.com\/repos\/bobyu89\/sung\/git\/blobs$/, { status: 201, json: { sha: "e69de29" } }],
     // The account can push, but the token's Contents permission is read-only.
     [/api\.github\.com\/repos\/bobyu89\/ro\/git\/blobs$/, { status: 403, json: { message: "Resource not accessible by personal access token" } }],
-    [/api\.github\.com\/repos\/bobyu89\/ro$/, { json: { permissions: { push: true } } }],
+    [/api\.github\.com\/repos\/bobyu89\/ro$/, { json: { private:true, has_pages:false, permissions: { push: true } } }],
   ]);
   const env = fakeEnv();
   const site = await seed(env, { githubRepo: "bobyu89/sung", githubBranch: "main" });
@@ -1255,7 +1374,7 @@ test("reference lookup: doi.org first, Crossref fallback, PubMed with DOI upgrad
 test("one-off site patches: only on the exact file version, once, published when nothing else waits", async () => {
   const env = fakeEnv();
   const enc8 = (t) => new TextEncoder().encode(t);
-  const site = await createSite(env, { slug: "lab", name: "研究室", files: [{ path: "js/data.js", bytes: enc8('const KEY = "secret";\n') }], author: "admin@lab.tw", message: "匯入", now: T0 });
+  const site = await createSite(env, { slug: "lab", name: "研究室", files: [file("index.html", "首頁"), { path: "js/data.js", bytes: enc8('const KEY = "secret";\n') }], author: "admin@lab.tw", message: "匯入", now: T0 });
   const other = await createSite(env, { slug: "other", name: "別的", files: [{ path: "js/data.js", bytes: enc8('const KEY = "secret";\n') }], author: "admin@lab.tw", message: "匯入", now: T0 });
   await commitChanges(env, other.id, { files: [{ path: "js/data.js", bytes: enc8('const KEY = "edited";\n') }], author: "t@lab.tw", message: "老師改過", now: T0 + 1 });
   const from = await sha256Hex('const KEY = "secret";\n');
@@ -1520,7 +1639,8 @@ test("roles: a contributor saves but cannot publish; asks for review; a teacher 
   assert.equal(res.status, 403);
   assert.match((await res.json()).error, /請老師發布/);
   // Asks for review; the teacher sees it in /api/me.
-  res = await api("student@lab.tw", "POST", "/review", { note: "請看首頁" });
+  const expected = expectedVersion(await getSite(env,site.id));
+  res = await api("student@lab.tw", "POST", "/review", { note: "請看首頁", expected });
   assert.equal((await res.json()).review.status, "waiting");
   let me = await (await app.request("http://localhost/api/me", {}, as("teacher@lab.tw"))).json();
   assert.deepEqual([me.sites[0].role, me.sites[0].review.status, me.sites[0].review.by, me.sites[0].review.note], ["editor", "waiting", "student@lab.tw", "請看首頁"]);
@@ -1528,13 +1648,13 @@ test("roles: a contributor saves but cannot publish; asks for review; a teacher 
   assert.equal(me.sites[0].role, "contributor");
   // Only a teacher sends it back.
   assert.equal((await api("student@lab.tw", "POST", "/review/return", { note: "x" })).status, 403);
-  res = await api("teacher@lab.tw", "POST", "/review/return", { note: "標題再想想" });
+  res = await api("teacher@lab.tw", "POST", "/review/return", { note: "標題再想想", review: me.sites[0].review.id });
   assert.deepEqual([(await res.json()).review.status], ["returned"]);
   me = await (await app.request("http://localhost/api/me", {}, as("student@lab.tw"))).json();
   assert.deepEqual([me.sites[0].review.status, me.sites[0].review.reply, me.sites[0].review.replyBy], ["returned", "標題再想想", "teacher@lab.tw"]);
   // Publishing clears the request.
-  await api("student@lab.tw", "POST", "/review", { note: "改好了" });
-  assert.equal((await api("teacher@lab.tw", "POST", "/publish")).status, 200);
+  await api("student@lab.tw", "POST", "/review", { note: "改好了", expected });
+  assert.equal((await api("teacher@lab.tw", "POST", "/publish", { expected })).status, 200);
   me = await (await app.request("http://localhost/api/me", {}, as("teacher@lab.tw"))).json();
   assert.equal(me.sites[0].review, null);
   // Nothing left to review.
@@ -1613,14 +1733,14 @@ test("造訪統計: the public host counts HTML views per day and page, not robo
   assert.equal(stats.previous, 0);
 });
 
-test("排程發布: teachers only, in the future; the cron publishes the latest saved version once and clears it", async () => {
+test("排程發布: teachers only, in the future; only the approved version can go live, once", async () => {
   const { runSchedules, SCHEDULE_ACTOR } = await import("../cloud/src/schedule.js");
   const env = fakeEnv();
   const site = await seed(env);
   const app = createApp({ fetchImpl: scriptedFetch([]) });
   await addMember(env, site.id, "student@lab.tw", "admin@lab.tw");
   await env.DB.prepare("UPDATE members SET role = 'contributor' WHERE email = 'student@lab.tw'").run();
-  const put = (at, email = "admin@lab.tw") => app.request(`http://localhost/api/sites/${site.id}/schedule`, jsonReq("PUT", { at }), { ...env, DEV_USER_EMAIL: email });
+  const put = async (at, email = "admin@lab.tw") => app.request(`http://localhost/api/sites/${site.id}/schedule`, jsonReq("PUT", { at, expected: expectedVersion(await getSite(env,site.id)) }), { ...env, DEV_USER_EMAIL: email });
   assert.equal((await put(Date.now() + 3600e3, "student@lab.tw")).status, 403);
   assert.equal((await put(Date.now() - 1000)).status, 400, "in the past");
   assert.equal((await put(Date.now() + 100 * 86400e3)).status, 400, "too far ahead");
@@ -1628,10 +1748,17 @@ test("排程發布: teachers only, in the future; the cron publishes the latest 
   assert.equal((await (await put(at)).json()).schedule.at, at);
   let me = await (await app.request("http://localhost/api/me", {}, env)).json();
   assert.equal(me.sites[0].schedule.at, at);
-  // Later saves go live too.
+  // A later contributor edit was not part of the approved version.
   await commitChanges(env, site.id, { files: [file("index.html", "<h1>預約後又改</h1>")], author: "admin@lab.tw", message: "再改", now: T0 + 50 });
   assert.deepEqual(await runSchedules(env, at - 1000), [], "not yet");
-  assert.deepEqual(await runSchedules(env, at + 1000), [{ slug: "sung", status: "published" }]);
+  assert.deepEqual(await runSchedules(env, at + 1000), [{ slug: "sung", status: "error" }]);
+  assert.equal((await getSite(env,site.id)).published_commit,site.published_commit);
+  assert.deepEqual(await runSchedules(env,at+1500),[]);
+  me = await (await app.request("http://localhost/api/me", {}, env)).json();
+  assert.match(me.sites[0].schedule.error,/預約後版本/);
+  const replacement=at+86400e3;
+  assert.equal((await put(replacement)).status,200);
+  assert.deepEqual(await runSchedules(env, replacement + 1000), [{ slug: "sung", status: "published" }]);
   assert.equal(await text(env, await getSite(env, site.id), "index.html", "published"), "<h1>預約後又改</h1>");
   const [latest] = await history(env, await getSite(env, site.id));
   assert.ok(latest);
@@ -1641,7 +1768,7 @@ test("排程發布: teachers only, in the future; the cron publishes the latest 
   // Publishing by hand cancels a schedule.
   await put(Date.now() + 7200e3);
   await commitChanges(env, site.id, { files: [file("index.html", "<h1>手動</h1>")], author: "admin@lab.tw", message: "手動", now: T0 + 60 });
-  await app.request(`http://localhost/api/sites/${site.id}/publish`, jsonReq("POST", {}), env);
+  await app.request(`http://localhost/api/sites/${site.id}/publish`, jsonReq("POST", { expected: expectedVersion(await getSite(env,site.id)) }), env);
   me = await (await app.request("http://localhost/api/me", {}, env)).json();
   assert.equal(me.sites[0].schedule, null);
   assert.ok(SCHEDULE_ACTOR);
@@ -1742,7 +1869,7 @@ test("草稿分享連結: the draft is shown under the token, marked and not ind
   await publish(env, site.id, null, { actor: "admin@lab.tw" });
   await commitChanges(env, site.id, { files: [file("index.html", "<html><body><h1>草稿的首頁</h1></body></html>")], author: "admin@lab.tw", message: "改首頁", now: T0 + 10 });
   const app = createApp({ fetchImpl: scriptedFetch([]) });
-  const made = await (await app.request(`http://localhost/api/sites/${site.id}/preview-links`, jsonReq("POST", { days: 3 }), env)).json();
+  const made = await (await app.request(`http://localhost/api/sites/${site.id}/preview-links`, jsonReq("POST", { days: 3, snapshot: false }), env)).json();
   assert.match(made.link.url, /\/sung\/_draft\/[A-Za-z0-9_-]{20,}\/$/);
   const path = "/sung/_draft/" + made.link.token + "/";
   let res = await serve(new Request("https://sites.example" + path), env);
@@ -2627,4 +2754,33 @@ test("AI 助手邊寫邊顯示: ?stream=1 sends the answer in pieces, then the c
   const capped = await app.request(`http://localhost/api/sites/${site.id}/assistant?stream=1`, jsonReq("POST", { message: "再改", context: {} }), env);
   assert.equal(capped.status, 429);
   assert.match(capped.headers.get("Content-Type"), /json/);
+});
+
+test("the old gallery migration removes both settings without storing or logging a credential", async () => {
+  const patch = PATCHES.find(p => p.path === "js/data.js" && p.message.includes("活動相簿"));
+  const source = [
+    'const settings = {',
+    '  DRIVE_FOLDER_ID: "fixture-album", // 舊照片',
+    '  DRIVE_API_KEY: "fixture-key" // 測試字串',
+    '};',
+    '/* 佔位照片 — 尚未串接 Drive 或雲端相簿為空時顯示 */',
+    'const sample = { caption: "實驗室活動照片（雲端串接後自動更新）" };',
+    'async function fetchPhotos(limit) {',
+    '  // googleapis.com/drive',
+    '}',
+    '',
+  ].join("\n");
+  const next = patch.apply(source);
+  assert.match(next, /DRIVE_API_KEY: ""/);
+  assert.match(next, /const LOCAL_PHOTOS = \[\]/);
+  assert.doesNotMatch(next, /fixture-(key|album)|googleapis\.com/);
+  for (const changed of [source + source, source.replace("DRIVE_FOLDER_ID","FIELD")]) {
+    assert.throws(() => patch.apply(changed), e => {
+      assert.doesNotMatch(e.message,/fixture-key|fixture-album/);
+      return /設定/.test(e.message);
+    });
+  }
+  const {readFile} = await import("node:fs/promises");
+  const module = await readFile(new URL("../cloud/src/patches.js",import.meta.url),"utf8");
+  assert.equal(/AIza[\w-]{30,}/.test(module),false,"no credential literal in this module");
 });

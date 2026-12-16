@@ -1,15 +1,18 @@
 // GitHub on the server side, used twice:
 //   import  — one tarball download pulls a whole repository into a new site
-//   backup  — after each publish, mirror what changed onto the repo as one
-//             commit (best effort; the cloud copy is the source of truth)
+//   backup  — verify private mirrors after publishing, on changes and at least daily when scheduled
+import { reportSiteResult } from "./receipts.js";
 import { toBase64 } from "./bytes.js";
+import { checkedContent, planBackup, privateDestination, readRemote, tokenExpiration, UNSAFE_DESTINATION, verifyTree } from "./backup-plan.js";
 import { parseTar, stripTopDir, gunzip } from "./tar.js";
-import { RepoError, loadTree, getCommit, getBlob, diffTrees, getSite, getSettings, setSetting } from "./repo.js";
+import { RepoError, loadTree, getCommit, getSite, getSettings, setSetting } from "./repo.js";
 
 /* ------------------------------------------------------- backup token */
 // The token that writes backups (and reads private repositories on import):
 // the worker's GITHUB_BACKUP_TOKEN secret when set, otherwise the one the
 // admin pasted in 平台設定 (stored in D1, never returned by the API).
+import { maintenanceKeys, maintenanceView } from "./maintenance.js";
+
 export async function githubToken(env) {
   if (env.GITHUB_BACKUP_TOKEN) return env.GITHUB_BACKUP_TOKEN;
   return (await getSettings(env, ["github_token"])).github_token || "";
@@ -28,15 +31,25 @@ const NO_WRITE = "權杖沒有寫入權限：到 GitHub 編輯這把權杖，Per
 export async function testGithubToken(env, candidate, fetchImpl = fetch) {
   const token = candidate ? cleanToken(candidate) : await githubToken(env);
   if (!token) throw new RepoError(400, "還沒有設定權杖。");
-  const { results } = await env.DB.prepare("SELECT slug, github_repo FROM sites WHERE github_repo IS NOT NULL ORDER BY slug").all();
+  const { results } = await env.DB.prepare("SELECT slug, github_repo, github_branch FROM sites ORDER BY slug").all();
+  const targets = new Set(results.map((s) => repoName(backupTarget(env,s))).filter(Boolean));
+  if (env.BACKUP_REPO) targets.add(repoName(parseRepo(env.BACKUP_REPO)));
+  if (!targets.size) return { ok:false, error:"尚未設定任何備份儲存庫。", repos:[] };
+  let expiresAt = null;
   const repos = [];
-  for (const r of results) {
+  for (const name of targets) {
+    const r = { github_repo:name };
     const res = await fetchImpl(`https://api.github.com/repos/${r.github_repo}`, {
       headers: { Authorization: "Bearer " + token, Accept: "application/vnd.github+json", "User-Agent": "LabSite" },
     }).catch(() => null);
     if (res?.status === 401) return { ok: false, error: "權杖無效或已過期，請重新建立一把。", repos: [] };
     if (!res?.ok) {
       repos.push({ repo: r.github_repo, ok: false, error: "權杖看不到這個儲存庫（Repository access 沒有選它）" });
+      continue;
+    }
+    expiresAt = tokenExpiration(res) ?? expiresAt;
+    if (!privateDestination(await res.json().catch(()=>null))) {
+      repos.push({ repo:r.github_repo, ok:false, error:UNSAFE_DESTINATION });
       continue;
     }
     // The repository's `permissions` field describes the account, not the
@@ -52,32 +65,45 @@ export async function testGithubToken(env, candidate, fetchImpl = fetch) {
     const ok = !!probe?.ok;
     repos.push({ repo: r.github_repo, ok, error: ok ? null : NO_WRITE });
   }
-  return { ok: repos.every((r) => r.ok), last4: token.slice(-4), repos };
+  if (!candidate) await saveExpiration(env, token, expiresAt);
+  return { ok: repos.every((r) => r.ok), last4: token.slice(-4), expiresAt, repos };
 }
 
+const repoName = (t) => t && t.owner + "/" + t.repo;
+const saveExpiration = (env,token,expiresAt) => setSetting(env,"github_expiry",
+  JSON.stringify({last4:token.slice(-4),expiresAt,checkedAt:Date.now()}),"GitHub 備份");
+
 export async function backupAdminView(env) {
-  const stored = (await getSettings(env, ["github_token"])).github_token || "";
+  const values=await getSettings(env, ["github_token","github_expiry",...maintenanceKeys]);
+  const stored = values.github_token || "";
+  const expiry=JSON.parse(values.github_expiry || "null");
   const token = env.GITHUB_BACKUP_TOKEN || stored;
-  const { results } = await env.DB.prepare("SELECT slug, name, github_repo, backup_status, backup_error, backup_at FROM sites ORDER BY name").all();
+  const { results } = await env.DB.prepare("SELECT slug, name, github_repo, github_branch, draft_commit, backup_commit, backup_status, backup_error, backup_at, backup_destination, backup_head FROM sites ORDER BY name").all();
   return {
+    maintenance: maintenanceView(values),
     configured: !!token,
     source: env.GITHUB_BACKUP_TOKEN ? "env" : stored ? "settings" : null,
     last4: token ? token.slice(-4) : null,
-    sites: results.map((s) => ({ slug: s.slug, name: s.name, repo: s.github_repo, status: s.backup_status, error: s.backup_error, at: s.backup_at })),
+    expiresAt:token && expiry?.last4===token.slice(-4) ? expiry.expiresAt : null,
+    sites: results.map((s) => ({ slug: s.slug, name: s.name, repo: repoName(backupTarget(env,s)),
+      prefix: backupTarget(env,s)?.prefix, branch: backupTarget(env,s)?.branch,
+      head: verifiedAtDestination(env,s) ? s.backup_head : null,
+      status: backupState(env,s), error: s.backup_error, at: s.backup_at })),
   };
 }
 
 export async function saveGithubToken(env, value, actor) {
-  if (value === null) return setSetting(env, "github_token", null);
-  await setSetting(env, "github_token", cleanToken(value), actor);
+  const token = value === null ? null : cleanToken(value);
+  await setSetting(env, "github_expiry",null);
+  await setSetting(env, "github_token", token, actor);
+  if (!token) return;
   // Sites marked "skipped" for want of a token get backed up on the next run.
   await env.DB.prepare("UPDATE sites SET backup_status = NULL WHERE backup_status = 'skipped'").run();
 }
 
 const API = "https://api.github.com";
 const MAX_IMPORT_FILE = 20 * 1024 * 1024;
-// Workers on the free plan may make 50 outbound requests per invocation; a
-// backup needs 5 plus one per changed file.
+// Leave room for the two private-repository checks, tree verification and final ref read.
 export const BACKUP_BATCH = 40;
 
 const headers = (token, extra = {}) => ({
@@ -93,6 +119,7 @@ export function parseRepo(text) {
     .trim()
     .match(/^(?:https?:\/\/github\.com\/)?([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/);
   if (!m) throw new RepoError(400, "GitHub 儲存庫格式應為 owner/name：" + text);
+  if ([m[1],m[2]].some((s) => /^\.{1,2}$/.test(s))) throw new RepoError(400, "儲存庫名稱無效。");
   return { owner: m[1], repo: m[2] };
 }
 
@@ -157,6 +184,7 @@ export async function fetchRepoFiles({ owner, repo, branch, token, fetchImpl = f
 async function call(fetchImpl, token, method, url, body) {
   const res = await fetchImpl(url, {
     method,
+    redirect:"error",
     headers: headers(token, body ? { "Content-Type": "application/json" } : {}),
     ...(body ? { body: JSON.stringify(body) } : {}),
   });
@@ -168,7 +196,8 @@ async function call(fetchImpl, token, method, url, body) {
       /* ignore */
     }
     const hint = res.status === 403 && /not accessible/i.test(detail) ? NO_WRITE + "（" : "";
-    throw new Error(`${hint}${method} ${url.replace(API, "")} → ${res.status} ${detail}`.trim() + (hint ? "）" : ""));
+    const why = res.status===401 ? "權杖無效或已過期" : res.status===404 ? "找不到儲存庫或權限不足" : "請檢查權限或稍後再試";
+    throw new Error(`${hint}GitHub ${res.status} ${why}` + (hint ? "）" : ""));
   }
   return res.json();
 }
@@ -181,115 +210,164 @@ async function recordBackup(env, siteId, fields) {
     .run();
 }
 
-// Mirrors the published tree onto site.github_repo. Returns the status string.
-// Where a site is backed up: its own GitHub repository (sites imported from
-// GitHub), or a folder in the shared backup repository (BACKUP_REPO) for sites
-// made from a template. → { owner, repo, branch, prefix } or null
+// Mirrors the private draft, including work that has not been published.
+// The deployed BACKUP_SHARED_ONLY setting isolates all mirrors from import sources.
+// Other installations can still use private, non-Pages source repositories.
 export function backupTarget(env, site) {
-  if (site.github_repo) return { ...parseRepo(site.github_repo), branch: site.github_branch || "main", prefix: "" };
+  if (site.github_repo && env.BACKUP_SHARED_ONLY !== "true") return { ...parseRepo(site.github_repo), branch: site.github_branch || "main", prefix: "" };
   if (env.BACKUP_REPO) return { ...parseRepo(env.BACKUP_REPO), branch: env.BACKUP_BRANCH || "main", prefix: `sites/${site.slug}/` };
   return null;
 }
 
-// Git's own name for a file's content, to compare with what GitHub already has.
-async function gitBlobSha(bytes) {
-  const head = new TextEncoder().encode(`blob ${bytes.byteLength}\0`);
-  const all = new Uint8Array(head.length + bytes.byteLength);
-  all.set(head);
-  all.set(bytes, head.length);
-  const digest = await crypto.subtle.digest("SHA-1", all);
-  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+const VALID_FOR = 24 * 60 * 60 * 1000;
+function destinationKey(target) {
+  return target && JSON.stringify([target.owner, target.repo, target.branch, target.prefix]);
 }
 
-// Mirrors the site's latest saved version (so unpublished work is safe too)
-// to GitHub as one ordinary commit (never forced). Only files whose content
-// differs from GitHub are uploaded, at most BACKUP_BATCH per run, because a
-// Worker may make only 50 outside requests per run on the free plan; the
-// rest follow on the next run. A site that has not changed costs nothing.
-// → "ok" | "partial" | "skipped" | "error"
-export async function backupToGitHub(env, siteId, fetchImpl = fetch, { batch = BACKUP_BATCH } = {}) {
-  const site = await getSite(env, siteId);
+// Retain a verification receipt for exactly one draft and one destination. Switching repository,
+// branch or directory requires a new comparison, even if the editor has not saved anything since.
+function verifiedAtDestination(env, site) {
+  return !!site.backup_head && !!site.backup_destination &&
+    site.backup_destination === destinationKey(backupTarget(env,site));
+}
+export function backupState(env, site, now = Date.now()) {
+  if (site.backup_status !== "ok") return site.backup_status;
+  return site.backup_commit === site.draft_commit && verifiedAtDestination(env,site) &&
+    site.backup_at && site.backup_at <= now && now-site.backup_at < VALID_FOR ? "ok" : "pending";
+}
+
+// Only an explicitly private, non-Pages repository may receive unpublished content.
+// A per-site lease prevents an old job from certifying a newer draft or racing its mirror.
+const FIXED_REQUESTS = 10;
+const leaseMs = 10 * 60_000;
+export async function backupToGitHub(env,siteId,fetchImpl=fetch,options={}) {
+  const status=await mirrorDraft(env,siteId,fetchImpl,options);
+  const state={error:"failed",partial:"partial",ok:"verified",skipped:"skipped"}[status];
+  await reportSiteResult(env,siteId,"backup",state);
+  return status;
+}
+async function mirrorDraft(env, siteId, fetchImpl, {batch=BACKUP_BATCH, verify=false}={}) {
+  const site = await getSite(env,siteId);
   const token = await githubToken(env);
-  const target = site && backupTarget(env, site);
-  if (!site || !target || !token || !site.draft_commit) {
-    if (site) await recordBackup(env, site.id, { status: "skipped" });
+  if (!site) return "skipped";
+  const target=backupTarget(env,site);
+  if (!target || !token || !site.draft_commit) {
+    await recordBackup(env,site.id,{status:"skipped"});
     return "skipped";
   }
-  if (site.backup_commit === site.draft_commit) return "ok";
+  if (!verify && backupState(env,site) === "ok") return "ok";
+  const key="backup-lock:"+site.id;
+  const lease=crypto.randomUUID();
+  const start=Date.now();
+  const lock=await env.DB.prepare(`INSERT INTO settings(key,value,updated_by,updated_at) VALUES (?,?,'GitHub 備份',?)
+    ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at WHERE settings.updated_at<?`)
+    .bind(key,lease,start,start-leaseMs).run();
+  if (!lock.meta.changes) return "partial";
+  const current=async()=> (await getSettings(env,[key]))[key]===lease;
   try {
-    const { owner, repo, branch, prefix } = target;
-    const base = `${API}/repos/${owner}/${repo}`;
-    const ref = encodeURIComponent(branch);
-    const draft = await getCommit(env, site.draft_commit);
-    const local = await loadTree(env, draft.tree_id);
-    const head = (await call(fetchImpl, token, "GET", `${base}/git/ref/heads/${ref}`)).object.sha;
-    const baseTree = (await call(fetchImpl, token, "GET", `${base}/git/commits/${head}`)).tree.sha;
-    const listing = await call(fetchImpl, token, "GET", `${base}/git/trees/${baseTree}?recursive=1`);
-    const remote = new Map((listing.tree || []).filter((e) => e.type === "blob").map((e) => [e.path, e.sha]));
-    // Only files changed since the last complete backup are read and compared
-    // (all of them the first time); a file GitHub already has with the same
-    // content (an earlier batch) is not sent again.
-    const since = site.backup_commit ? await loadTree(env, (await getCommit(env, site.backup_commit))?.tree_id) : new Map();
-    const upload = [];
-    for (const [path, e] of local) {
-      if (since.get(path)?.hash === e.hash && remote.has(prefix + path)) continue;
-      const bytes = await getBlob(env, e.hash);
-      if (remote.get(prefix + path) !== (await gitBlobSha(bytes))) upload.push([path, bytes]);
+    const {owner,repo,branch,prefix}=target;
+    const base=`${API}/repos/${owner}/${repo}`;
+    const ref=encodeURIComponent(branch);
+    const git=(method,path,body)=>call(fetchImpl,token,method,base+path,body);
+    let expiresAt=null;
+    const info=await call(async (...args)=>{
+      const response=await fetchImpl(...args);
+      expiresAt=tokenExpiration(response);
+      return response;
+    },token,"GET",base);
+    await saveExpiration(env,token,expiresAt);
+    if(!privateDestination(info)) throw new Error(UNSAFE_DESTINATION);
+    const draft=await getCommit(env,site.draft_commit);
+    if (!draft || draft.site_id!==site.id) throw new Error("無法確認要備份的版本。");
+    const local=await loadTree(env,draft.tree_id);
+    const destination=destinationKey(target);
+    // A legacy GitHub import is a baseline for the original repository only.
+    // A new backup location owns no paths until it verifies a write.
+    const sameBase = site.backup_destination ? site.backup_destination === destination : !prefix && !!site.github_repo;
+    const previous=sameBase && site.backup_commit && await getCommit(env,site.backup_commit);
+    const since=previous && previous.site_id===site.id ? await loadTree(env,previous.tree_id) : new Map();
+    const readHead=async()=>(await git("GET",`/git/ref/heads/${ref}`)).object.sha;
+    const readFiles=async(tree)=>readRemote(await git("GET",`/git/trees/${tree}?recursive=1`),prefix);
+    const head=await readHead();
+    const baseTree=(await git("GET",`/git/commits/${head}`)).tree.sha;
+    const remote=await readFiles(baseTree);
+    // Auto-saves may advance while a batch uploads. Recognise our own verified partial writes next time,
+    // without treating a third party's change as one of ours. Never mix targets or branches.
+    const progressKey="backup-progress:"+site.id;
+    const progress=JSON.parse((await getSettings(env,[progressKey]))[progressKey]||"null");
+    const prior=new Map(progress?.destination===destination ? progress.files : []);
+    const plan=await planBackup(env,site.id,local,since,remote,Math.min(BACKUP_BATCH,Math.max(1,batch)),prior);
+    const entries=plan.removed.map((p)=>({path:prefix+p,mode:"100644",type:"blob",sha:null}));
+    for(const {path,entry,sha} of plan.upload) {
+      const bytes=await checkedContent(env,entry);
+      const blob=await git("POST","/git/blobs",{content:toBase64(bytes),encoding:"base64"});
+      if (blob.sha!==sha) throw new Error("GitHub 回傳的檔案校驗值不符，沒有變更備份分支。");
+      entries.push({path:prefix+path,mode:"100644",type:"blob",sha});
     }
-    // Files removed from the site are removed from the backup too (never
-    // GitHub's own settings under .github/, and only inside the site's folder).
-    const removed = listing.truncated
-      ? []
-      : [...remote.keys()].filter((p) => p.startsWith(prefix) && !local.has(p.slice(prefix.length)) && !p.startsWith(".github/"));
-    if (!upload.length && !removed.length) {
-      await recordBackup(env, site.id, { status: "ok", commit: site.draft_commit });
-      return "ok";
+    let verifiedHead=head;
+    if (entries.length) {
+      const tree=await git("POST","/git/trees",{base_tree:baseTree,tree:entries});
+      verifyTree(remote,await readFiles(tree.sha),plan);
+      if (!(await current())) return "partial";
+      // Never copy draft titles, notes or the editor's sign-in email into the commit message.
+      const commit=await git("POST","/git/commits",{
+        message:`LabSite 備份 ${site.draft_commit.slice(0,12)}${plan.pending?"（分批）":""}`,
+        tree:tree.sha, parents:[head],
+      });
+      if (!commit.sha || (commit.tree?.sha && commit.tree.sha!==tree.sha)) throw new Error("GitHub 版本校驗失敗。");
+      if (!privateDestination(await git("GET",""))) throw new Error(UNSAFE_DESTINATION);
+      await git("PATCH",`/git/refs/heads/${ref}`,{sha:commit.sha,force:false});
+      verifiedHead=commit.sha;
     }
-    const now = upload.slice(0, Math.max(1, batch));
-    const left = upload.length - now.length;
-    const entries = removed.map((p) => ({ path: p, mode: "100644", type: "blob", sha: null }));
-    for (const [path, bytes] of now) {
-      const blob = await call(fetchImpl, token, "POST", `${base}/git/blobs`, { content: toBase64(bytes), encoding: "base64" });
-      entries.push({ path: prefix + path, mode: "100644", type: "blob", sha: blob.sha });
+    if (await readHead()!==verifiedHead) throw new Error("備份分支已由其他人變更，請重新核對。");
+    if (!(await current())) return "partial";
+    if (entries.length) {
+      for(const item of plan.upload) prior.set(item.path,item.sha);
+      for(const path of plan.removed) prior.delete(path);
+      await setSetting(env,progressKey,JSON.stringify({destination,files:[...prior]}),"GitHub 備份");
     }
-    const tree = await call(fetchImpl, token, "POST", `${base}/git/trees`, { base_tree: baseTree, tree: entries });
-    const commit = await call(fetchImpl, token, "POST", `${base}/git/commits`, {
-      message:
-        `LabSite 備份：${draft.message}（${draft.author}，版本 ${site.draft_commit.slice(0, 7)}）` +
-        (left ? `，這批 ${now.length} 個檔案，還有 ${left} 個` : ""),
-      tree: tree.sha,
-      parents: [head],
-    });
-    await call(fetchImpl, token, "PATCH", `${base}/git/refs/heads/${ref}`, { sha: commit.sha });
-    if (left) {
-      await recordBackup(env, site.id, { status: "partial", error: `還有 ${left} 個檔案，下次自動備份會接著傳。` });
+    if (plan.pending) {
+      await recordBackup(env,site.id,{status:"partial",error:`尚有 ${plan.pending} 個檔案需要核對或上傳，下次會接續處理。`});
       return "partial";
     }
-    await recordBackup(env, site.id, { status: "ok", commit: site.draft_commit });
+    const saved = await env.DB.prepare(`UPDATE sites SET backup_status='ok',backup_error=NULL,backup_at=?,backup_commit=?,backup_destination=?,backup_head=?
+      WHERE id=? AND draft_commit=? AND EXISTS (SELECT 1 FROM settings WHERE key=? AND value=?)`)
+      .bind(Date.now(),site.draft_commit,destination,verifiedHead,site.id,site.draft_commit,key,lease).run();
+    if (!saved.meta.changes) {
+      await recordBackup(env,site.id,{status:"partial",error:"備份進行中有新的保存，下次將接續核對。"});
+      return "partial";
+    }
+    await setSetting(env,progressKey,null);
     return "ok";
   } catch (e) {
-    await recordBackup(env, site.id, { status: "error", error: String(e.message || e).slice(0, 500) });
+    const known=/^(GitHub |草稿|備份分支|權杖|無法確認|請在 GitHub)/.test(e?.message);
+    const error=known && (token.length < 8 || !e.message.includes(token)) ? e.message.slice(0,320) : "備份連線或校驗失敗，請檢查權杖和私人儲存庫。";
+    if (await current()) await recordBackup(env,site.id,{status:"error",error});
     return "error";
+  } finally {
+    await env.DB.prepare("DELETE FROM settings WHERE key=? AND value=?").bind(key,lease).run();
   }
 }
 
-// The hourly run: every site whose latest version is not backed up yet,
-// least recently backed up first, within one run's request budget.
-export async function backupAll(env, fetchImpl = fetch, { budget = 45 } = {}) {
+// Manual verification also checks unchanged mirrors. The hourly job prioritises pending drafts.
+export async function backupAll(env, fetchImpl = fetch, { budget = 45, verify=false } = {}) {
   if (!(await githubToken(env))) return [];
-  const { results } = await env.DB.prepare(
-    "SELECT id, slug FROM sites WHERE draft_commit IS NOT NULL AND (backup_commit IS NULL OR backup_commit != draft_commit) ORDER BY COALESCE(backup_at, 0)",
+  const {results}=await env.DB.prepare(
+    `SELECT id,slug,github_repo,github_branch,draft_commit,backup_commit,backup_status,backup_at,backup_destination,backup_head
+      FROM sites WHERE draft_commit IS NOT NULL
+      ORDER BY CASE WHEN backup_commit IS draft_commit AND backup_status='ok' THEN 1 ELSE 0 END, COALESCE(backup_at,0)`,
   ).all();
-  const done = [];
-  let calls = 0;
-  const counted = (...a) => {
-    calls++;
-    return fetchImpl(...a);
+  const done=[];
+  let calls=0;
+  const counted=(...args)=>{
+    if (++calls>budget) throw new Error("GitHub 請求額度不足，下次繼續核對。");
+    return fetchImpl(...args);
   };
-  for (const s of results) {
-    const left = budget - calls;
-    if (left < 10) break; // 3 reads + 3 writes + some files
-    done.push([s.slug, await backupToGitHub(env, s.id, counted, { batch: Math.min(BACKUP_BATCH, left - 6) })]);
+  for (const site of results) {
+    if (!verify && backupState(env,site) === "ok") continue;
+    const left=budget-calls;
+    if (left<=FIXED_REQUESTS) break;
+    done.push([site.slug,await backupToGitHub(env,site.id,counted,{batch:left-FIXED_REQUESTS,verify})]);
   }
   return done;
 }

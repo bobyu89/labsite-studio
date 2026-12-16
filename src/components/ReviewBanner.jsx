@@ -23,6 +23,7 @@ export default function ReviewBanner({ p, onPublish }) {
         <p>
           <strong>{nameOf(review.by)}</strong> 請你看看並發布<span className="muted">（{when(review.at)}）</span>
         </p>
+        {review.draft !== site.draft && <p className="warn-note">送審後還有人修改。請核對最新草稿後再發布。</p>}
         {review.note && <blockquote>{review.note}</blockquote>}
         {replying ? (
           <form
@@ -31,7 +32,7 @@ export default function ReviewBanner({ p, onPublish }) {
               e.preventDefault();
               setBusy(true);
               try {
-                await p.cloudCalls.returnReview(site.id, text);
+                await p.cloudCalls.returnReview(site.id, text, review.id ?? review.at);
                 await p.refreshCloud();
                 setReplying(false);
                 p.notify("已退回，對方打開編輯畫面會看到你的留言。");

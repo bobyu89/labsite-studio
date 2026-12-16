@@ -51,11 +51,12 @@ export const PATCHES = [
     message: "活動照片改由 LabSite「活動相簿」管理，不再讀 Google 雲端硬碟",
     apply(text) {
       let t = text;
-      t = replaceOnce(
-        t,
-        '  DRIVE_FOLDER_ID: "1Vi93_Xw7oruDRUguRs4q-mFFfYGNtbAD",            // 雲端「實驗室網站/活動照片」資料夾\n  DRIVE_API_KEY: "AIzaSyD6XJELxWdiiCTPNgHiJrT-09n-X6clCYc"         // 限制 referrer：bobyu89.github.io、localhost:8788\n',
-        '  DRIVE_FOLDER_ID: "",  // 活動照片改在 LabSite「活動相簿」管理（原雲端硬碟資料夾 1Vi93_Xw7oruDRUguRs4q-mFFfYGNtbAD）\n  DRIVE_API_KEY: ""\n',
-      );
+      // The source file's SHA-256 is already pinned above. Match only the two
+      // configuration fields without shipping a copy of a retired key in the Worker.
+      const config = /^  DRIVE_FOLDER_ID: "[^"\r\n]+",[^\r\n]*\n  DRIVE_API_KEY: "[^"\r\n]+"[^\r\n]*\n/gm;
+      const matches = t.match(config);
+      if (matches?.length !== 1) throw new Error("舊相簿設定和預期的不同。");
+      t = t.replace(config, '  DRIVE_FOLDER_ID: "",  // 活動照片改在 LabSite「活動相簿」管理\n  DRIVE_API_KEY: ""\n');
       t = replaceOnce(t, "/* 佔位照片 — 尚未串接 Drive 或雲端相簿為空時顯示 */\n", YCHO_LOCAL_PHOTOS + "/* 佔位照片 — 活動相簿還沒有照片時顯示 */\n");
       t = replaceOnce(t, 'caption: "實驗室活動照片（雲端串接後自動更新）"', 'caption: "實驗室活動照片（在 LabSite 活動相簿加入照片後更新）"');
       const start = t.indexOf("async function fetchPhotos(limit) {");
@@ -93,7 +94,7 @@ export async function applyPatches(env, patches = PATCHES, now = Date.now()) {
         now,
       });
       const published = wasClean && !result.noop && result.commit.parent_id === site.published_commit;
-      if (published) await publish(env, site.id, result.commit.id, { actor: PATCH_ACTOR, now });
+      if (published) await publish(env, site.id, result.commit.id, { actor: PATCH_ACTOR, now, expected:{draft:result.commit.id,published:site.published_commit} });
       await logEvent(env, site.id, "patch", result.commit.id, PATCH_ACTOR, patch.id, now);
       out.push({ id: patch.id, slug: patch.slug, status: "applied", published });
     } catch (e) {

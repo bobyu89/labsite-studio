@@ -35,6 +35,34 @@ function d1Store(db, chunkBytes) {
           .run();
       await db.prepare("INSERT OR IGNORE INTO blobs (hash, size, chunks) VALUES (?, ?, ?)").bind(hash, bytes.length, chunks).run();
     },
+    // Each WHERE IN group stays below D1's bound-parameter and response limits.
+    // A missing or duplicated chunk must never be mistaken for an empty file.
+    async group(entries) {
+      const keys = [...new Set(entries.map(([, e]) => e.hash))];
+      const marks = keys.map(() => "?").join(",");
+      const { results } = await db.prepare(
+        `SELECT b.hash, b.size, b.chunks, c.idx, c.data
+         FROM blobs b JOIN blob_chunks c ON b.hash = c.hash
+         WHERE b.hash IN (${marks}) ORDER BY b.hash, c.idx`
+      ).bind(...keys).all();
+      const files = new Map();
+      const sizes = new Map(entries.map(([, e]) => [e.hash, e.size]));
+      for (const { hash, size, chunks, idx, data } of results) {
+        if (sizes.get(hash) !== size) continue;
+        const file = files.get(hash) || { bytes: new Uint8Array(size), next: 0, written: 0, chunks };
+        if (idx !== file.next || idx >= chunks) return new Map();
+        const bytes = fromBase64(data);
+        if (file.written + bytes.byteLength > size) return new Map();
+        file.bytes.set(bytes, file.written);
+        file.written += bytes.byteLength;
+        file.next++;
+        files.set(hash, file);
+      }
+      const complete = new Map();
+      for (const [hash, f] of files)
+        if (f.written === f.bytes.byteLength && f.next === f.chunks) complete.set(hash, f.bytes);
+      return complete;
+    },
     async get(hash) {
       const meta = await db.prepare("SELECT size, chunks FROM blobs WHERE hash = ?").bind(hash).first();
       if (!meta) return null;

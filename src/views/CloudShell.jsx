@@ -293,15 +293,16 @@ function SiteCard({ p, site, admin }) {
           )}
           {admin && (
             <p className={"cloud-backup" + (backup.status === "error" ? " error-text" : "")}>
-              <GithubLogo size={14} /> 備份{site.github ? "到 " + site.github : ""}：
+              <GithubLogo size={14} /> 私人備份　
               {backup.status === "ok"
                 ? "已備份到最新（" + fmt(backup.at) + "）"
                 : backup.status === "partial"
                   ? "備份中，" + backup.error
+                  : backup.status === "pending" ? "等待核對備份版本與位置"
                   : backup.status === "error"
                     ? "失敗（" + backup.error + "）"
                     : backup.status === "skipped"
-                      ? "還沒設定 GitHub 備份金鑰"
+                      ? "尚未啟用，請在平台設定檢查權杖與目的地"
                       : "等待第一次備份（每小時自動檢查）"}
             </p>
           )}
@@ -354,7 +355,7 @@ function ImportCard({ p }) {
     <section className="open-card cloud-import">
       <GithubLogo size={28} />
       <h3>從 GitHub 匯入網站</h3>
-      <p>把整個儲存庫複製進雲端，之後老師直接在這裡編輯與發布；每次發布會自動備份回這個儲存庫。</p>
+      <p>將網站複製到雲端，之後老師就能在這裡編輯與發布。匯入後，請到「平台設定」核對私人備份的位置與版本。</p>
       <form
         className="cloud-form"
         onSubmit={async (e) => {
@@ -492,7 +493,7 @@ function CloudHome({ p, onSetPassword, setConfirm }) {
             p={p}
             open={gallery}
             onClose={() => setGallery(false)}
-            canWizard
+            canWizard={!!me.ai}
             canQuick={me.admin}
             needPassword={!!me.build && me.via === "session" && !me.hasPassword}
             onSetPassword={() => {

@@ -10,7 +10,7 @@ import path from "node:path";
 import { fakeEnv, scriptedFetch } from "./cloud-fakes.js";
 import { fakeLabPlatform } from "../cloud/dev/platformFake.js";
 import { enc, dec } from "../cloud/src/bytes.js";
-import { createSite, getSite, resolveRef, addMember, commitChanges, publish, getSettings, getCommit } from "../cloud/src/repo.js";
+import { createSite, expectedVersion, getSite, resolveRef, addMember, commitChanges, publish, getSettings, getCommit } from "../cloud/src/repo.js";
 import { createApp } from "../cloud/src/api.js";
 import { runSync, syncAllPlatform, previewSync, safeNext, ssoResponse, platformAvailable } from "../cloud/src/platform.js";
 import { _resetCertCache } from "../cloud/src/auth.js";
@@ -477,7 +477,7 @@ test("從研究平台同步 in the editor: a preview first, then one saved versi
   assert.deepEqual(again.json.counts, { added: 0, updated: 0, removed: 0 });
   assert.equal((await getSite(env, site.id)).draft_commit, after.draft_commit, "idempotent: no new version");
   // Publishing clears the waiting count.
-  await call("POST", `/api/sites/${site.id}/publish`, {}, "sung@lab.tw");
+  await call("POST", `/api/sites/${site.id}/publish`, { expected: expectedVersion(await getSite(env, site.id)) }, "sung@lab.tw");
   assert.equal((await call("GET", "/api/me", null, "sung@lab.tw")).json.sites[0].platform.pending, 0);
 });
 
@@ -542,7 +542,7 @@ test("consent withdrawn: the person leaves the draft AND the public site, the re
   const pending = await call("GET", `/api/sites/${site.id}/pending`, null, "sung@lab.tw");
   assert.deepEqual(pending.json.commits.map((c) => c.message), ["研究平台同步：移除 1", "改成員", "改首頁"]);
   // Publishing the draft afterwards keeps the person off the site.
-  await call("POST", `/api/sites/${site.id}/publish`, {}, "sung@lab.tw");
+  await call("POST", `/api/sites/${site.id}/publish`, { expected: expectedVersion(await getSite(env, site.id)) }, "sung@lab.tw");
   assert.ok(!(await readAt(env, site, "members.html", "published")).includes("林新生"));
   // A person entered by hand is never removed, only pointed out.
   platform.set({ "sung@lab.tw": siteData({ members: [M_ALUM] }) });
@@ -566,7 +566,9 @@ test("without the LAB_PLATFORM binding everything is hidden and nothing runs", a
   assert.deepEqual(await syncAllPlatform(env, T0), []);
   // The platform answering null (not an active teacher) changes nothing either.
   const w2 = await world();
-  await w2.call("PUT", `/api/admin/platform/sites/${w2.site.id}`, { email: "gone@lab.tw" });
+  assert.equal((await w2.call("PUT", `/api/admin/platform/sites/${w2.site.id}`, { email: "gone@lab.tw" })).status,400);
+  await w2.call("PUT", `/api/admin/platform/sites/${w2.site.id}`, { email: "sung@lab.tw" });
+  w2.platform.set({});
   const draft = (await getSite(w2.env, w2.site.id)).draft_commit;
   const [r] = await syncAllPlatform(w2.env, T0);
   assert.match(r.error, /找不到這位在職老師/);
@@ -675,4 +677,255 @@ test("the real sites (LABSITE_REAL_SITES): every edit keeps the pages round-trip
     const never = { ...texts, ...planSync({ texts, data: without, map: {}, mode: "manual" }).texts };
     for (const p of ["members.html", "en/members.html"]) assert.equal(gone.texts[p], never[p], name + " " + p + " after the removal");
   }
+});
+
+test("RPC failure is distinct from an unknown teacher and never leaks provider details", async () => {
+  const { env, site, call } = await world();
+  await call("PUT", `/api/admin/platform/sites/${site.id}`, { email: "sung@lab.tw" });
+  env.LAB_PLATFORM.siteData = async () => { throw new Error("contact private@example.test"); };
+  const result = await call("POST", `/api/sites/${site.id}/platform/sync`, {});
+  assert.equal(result.status, 502);
+  assert.match(result.json.error, /暫時無法/);
+  assert.doesNotMatch(result.json.error, /private|找不到這位/);
+  const info = await call("GET", `/api/sites/${site.id}/platform`);
+  assert.equal(info.json.log[0].error, result.json.error);
+  assert.equal(info.json.log[0].commit, null);
+});
+
+function completeData(over={}) {
+  const data=siteData(over);
+  return {...data,totals:{members:data.members.length,publications:data.publications.length}};
+}
+
+test("complete publication lists withdraw only a matching sync-owned entry on both languages and JSON",()=>{
+  for(const source of [sungFiles(),ychoFiles()]) {
+    const first=planSync({texts:source,data:cleanSiteData(completeData({publications:[P_NEW]}))});
+    const texts={...source,...first.texts};
+    const gone=planSync({texts,map:first.map,data:cleanSiteData(completeData({publications:[]})),mode:"removals"});
+    assert.equal(gone.counts.removed,1,JSON.stringify(gone.suggestions));
+    if ("data/nstc.json" in texts) assert.equal(gone.texts["data/nstc.json"],source["data/nstc.json"]);
+    else {
+      for (const path of ["publications.html","en/publications.html"]) {
+        assert.doesNotMatch(gone.texts[path],/jan\.99999/);
+        assert.match(gone.texts[path],/ijnurstu.2026.105553/);
+      }
+    }
+    // A legacy source omitting a paper is not sufficient evidence to remove it.
+    const old=planSync({texts,map:first.map,data:cleanSiteData(siteData({publications:[]})),mode:"removals"});
+    assert.deepEqual(old.texts,{});
+  }
+});
+
+test("ambiguous publications or hand-rewritten annotations are left alone with a clear warning",()=>{
+  const source=ychoFiles();
+  const first=planSync({texts:source,data:cleanSiteData(completeData({publications:[P_NEW]}))});
+  for(const duplicate of [false,true]) {
+    const rows=JSON.parse(first.texts["data/nstc.json"]);
+    if (duplicate) rows.publications.push(rows.publications[1]);
+    else rows.publications[1].authors="Author's personal revision";
+    const texts={...source,...first.texts,"data/nstc.json":JSON.stringify(rows,null,2)+"\n"};
+    const r=planSync({texts,map:first.map,data:cleanSiteData(completeData({publications:[]})),mode:"removals"});
+    assert.equal(r.counts.removed,0);
+    assert.match(r.suggestions.join(" "),/沒辦法自動改/);
+    assert.deepEqual(r.texts,{});
+    const update=planSync({texts,map:first.map,data:cleanSiteData(completeData({publications:[{...P_NEW,pages:"779-780"}]}))});
+    assert.match(update.suggestions.join(" "),/沒辦法自動改/);
+    assert.equal(update.texts["data/nstc.json"],undefined);
+    assert.deepEqual(update.map.pubs,first.map.pubs);
+  }
+});
+
+test("corrupt or incomplete platform results can never masquerade as withdrawal",async()=>{
+  const {env,site,call,platform}=await world({data:completeData()});
+  await call("PUT","/api/admin/platform/sites/"+site.id,{email:"sung@lab.tw"});
+  await syncAllPlatform(env,T0+HOUR);
+  const before=await getSite(env,site.id);
+  for(const broken of [{members:null},{publications:[]},{members:[M_PHD,M_PHD,M_PHD]},{publications:[{},P_NEW,P_CONF,P_OLD]}]) {
+    platform.set({"sung@lab.tw":{...completeData(),...broken}});
+    const result=await call("POST","/api/sites/"+site.id+"/platform/sync",{});
+    assert.equal(result.status,502);
+    assert.match(result.json.error,/不完整/);
+    assert.deepEqual(await getSite(env,site.id),before);
+  }
+});
+
+test("withdrawal cannot carry a private draft live or be reversed by publishing old history",async()=>{
+  const {env,site,call,platform}=await world({data:completeData()});
+  const path="/api/sites/"+site.id;
+  await call("PUT","/api/admin/platform/sites/"+site.id,{email:"sung@lab.tw"});
+  await syncAllPlatform(env,T0+HOUR);
+  const before=await getSite(env,site.id);
+  await commitChanges(env,site.id,{files:[{path:"index.html",bytes:enc.encode("草稿內容請勿上線")}],author:"sung@lab.tw",message:"草稿"});
+  platform.set({"sung@lab.tw":completeData({publications:[P_CONF,P_OLD],members:[M_YU,M_ALUM]})});
+  const [result]=await syncAllPlatform(env,T0+2*HOUR);
+  assert.equal(result.removed,3,JSON.stringify(result));
+  assert.equal(result.published,2);
+  assert.doesNotMatch(await readAt(env,site,"index.html","published"),/草稿內容/);
+  assert.doesNotMatch(await readAt(env,site,"members.html","published"),/林新生/);
+  assert.doesNotMatch(await readAt(env,site,"en/publications.html","published"),/jan\.99999|數位素養/);
+  assert.equal((await call("POST",path+"/publish",{commit:before.published_commit,expected:expectedVersion(await getSite(env,site.id))})).status,409);
+  const restored=await call("POST",path+"/restore",{commit:before.published_commit,expected:expectedVersion(await getSite(env,site.id))});
+  assert.equal(restored.status,200);
+  assert.equal((await call("POST",path+"/publish",{expected:expectedVersion(await getSite(env,site.id))})).status,409);
+  // Even without a change in upstream data, inspect this new draft and remove revoked entries.
+  await syncAllPlatform(env,T0+3*HOUR);
+  assert.doesNotMatch(await readAt(env,site,"members.html"),/林新生/);
+  assert.doesNotMatch(await readAt(env,site,"publications.html"),/jan\.99999|數位素養/);
+  assert.equal((await call("POST",path+"/publish",{expected:expectedVersion(await getSite(env,site.id))})).status,200);
+});
+
+test("private service receipt reports only the outcome and counters, independently of sync",async()=>{
+  const {env,site,call,platform}=await world({data:completeData()});
+  await call("PUT","/api/admin/platform/sites/"+site.id,{email:"sung@lab.tw"});
+  const reports=[];
+  platform.reportSync=async(email,row)=>{assert.equal(email,"sung@lab.tw");reports.push(row);return true};
+  const [first]=await syncAllPlatform(env);
+  assert.equal(first.published,1);
+  assert.deepEqual(reports[0],{source:"hourly",state:"published",site_id:site.id,added:first.added,removed:first.removed,updated:first.updated,pending:0});
+  await syncAllPlatform(env);
+  assert.equal(reports[1].state,"checked");
+  const saved=platform.siteData;
+  platform.siteData=()=>{throw new Error("private@example.invalid")};
+  await syncAllPlatform(env);
+  assert.equal(reports.at(-1).state,"failed");
+  assert.doesNotMatch(JSON.stringify(reports),/@|林新生|nurse-led/i);
+  platform.siteData=saved;
+  platform.reportSync=async()=>{throw new Error("unavailable")};
+  const result=await runSync(env,site.id);
+  assert.equal(result.error,null);
+  platform.reportSync=async(_,row)=>{reports.push(row);return true};
+  assert.equal((await call("PUT","/api/admin/platform/sites/"+site.id,{email:"",previous:"sung@lab.tw"})).status,200);
+  assert.equal(reports.at(-1).state,"disconnected");
+});
+
+test("withdrawing consent invalidates previews, including a restored snapshot and a later live-draft link",async()=>{
+  const { serve } = await import("../cloud/src/sites.js");
+  const {env,site,call,platform}=await world({data:completeData()});
+  const path="/api/sites/"+site.id;
+  const preview=async(link, file="members.html")=>serve(new Request("https://sites.example/sung/_draft/"+link.token+"/"+file),env);
+  const share=async(body={})=>call("POST",path+"/preview-links",body);
+  await call("PUT","/api/admin/platform/sites/"+site.id,{email:"sung@lab.tw"});
+  await syncAllPlatform(env,T0+HOUR);
+  const previous=await getSite(env,site.id);
+  const fixed=(await share()).json.link;
+  const following=(await share({snapshot:false})).json.link;
+  assert.equal(fixed.snapshot,true);
+  assert.equal(following.snapshot,false);
+  assert.match(await (await preview(fixed)).text(),/林新生/);
+  assert.equal((await preview(following)).headers.get("Referrer-Policy"),"no-referrer");
+
+  platform.set({"sung@lab.tw":completeData({members:[M_YU,M_ALUM]})});
+  await syncAllPlatform(env,T0+2*HOUR);
+  for(const link of [fixed,following]) assert.equal((await preview(link)).status,404);
+  const after=(await share({snapshot:false})).json.link;
+  assert.equal((await preview(after)).status,200);
+  assert.doesNotMatch(await (await preview(after)).text(),/林新生/);
+  const fresh=await getSite(env,site.id);
+  assert.equal((await call("POST",path+"/restore",{commit:previous.published_commit,expected:expectedVersion(fresh)})).status,200);
+  assert.equal((await share()).status,409);
+  assert.equal((await preview(after)).status,404);
+  // Simulate a sync interrupted after the withdrawal was safely persisted but before the public pointer moved.
+  await env.DB.prepare("UPDATE sites SET published_commit=? WHERE id=?").bind(previous.published_commit,site.id).run();
+  const page=await serve(new Request("https://sites.example/sung/members.html"),env);
+  assert.equal(page.status,404);
+  assert.doesNotMatch(await page.text(),/林新生/);
+  assert.equal((await serve(new Request("https://sites.example/sung/index.html"),env)).status,200);
+});
+
+test("unlink is version-aware, private work stays private and old previews cannot resurface the records", async () => {
+  const { env,site,call,platform } = await world({data: completeData()});
+  const link = "/api/admin/platform/sites/" + site.id;
+  const change = (email,previous="sung@lab.tw") => call("PUT",link,{email,previous});
+  assert.equal((await change("sung@lab.tw","")).status,200);
+  await syncAllPlatform(env,T0+HOUR);
+  const live = await getSite(env,site.id);
+  assert.match(await readAt(env,site,"members.html","published"),/林新生/);
+  await commitChanges(env,site.id,{files:[{path:"index.html",bytes:enc.encode("私人提案")}],author:"sung@lab.tw",message:"討論中"});
+  const frozen = await getSite(env,site.id);
+  const reports = [];
+  platform.reportSync=async (email,row)=>{reports.push([email,row.state]);return true};
+  assert.equal((await call("PUT",link,{})).status,400);
+  assert.equal((await change("","other@example.test")).status,409);
+  assert.equal((await change("missing@example.test")).status,400);
+  assert.deepEqual(await getSite(env,site.id),frozen);
+  assert.deepEqual(reports,[]);
+  assert.equal((await change("")).status,200);
+  assert.deepEqual(reports,[["sung@lab.tw","disconnected"]]);
+  assert.match(await readAt(env,site,"index.html"),/私人提案/);
+  assert.doesNotMatch(await readAt(env,site,"index.html","published"),/私人提案/);
+  for (const ref of ["draft","published"]) {
+    assert.doesNotMatch(await readAt(env,site,"en/publications.html",ref),/jan\.99999/);
+    assert.doesNotMatch(await readAt(env,site,"members.html",ref),/林新生/);
+    assert.match(await readAt(env,site,"members.html",ref),/游明勳/);
+  }
+  const path="/api/sites/"+site.id;
+  assert.equal((await call("POST",path+"/restore",{commit:live.published_commit,expected:expectedVersion(await getSite(env,site.id))})).status,200);
+  assert.equal((await call("POST",path+"/publish",{expected:expectedVersion(await getSite(env,site.id))})).status,409);
+  assert.equal((await call("GET",path+"/platform")).json.linked,false);
+});
+
+test("a lost binding prevents a new link but never prevents a local privacy removal",async()=>{
+  const {env,site,call}=await world({data:completeData()});
+  const path="/api/admin/platform/sites/"+site.id;
+  assert.equal((await call("PUT",path,{email:"sung@lab.tw"})).status,200);
+  await syncAllPlatform(env);
+  assert.match(await readAt(env,site,"members.html","published"),/林新生/);
+  delete env.LAB_PLATFORM;
+  assert.equal((await call("PUT",path,{email:"new@example.test",previous:"sung@lab.tw"})).status,503);
+  assert.equal((await call("PUT",path,{email:"",previous:"sung@lab.tw"})).status,200);
+  assert.doesNotMatch(await readAt(env,site,"members.html","published"),/林新生/);
+  assert.equal((await call("PUT",path,{email:"sung@lab.tw"})).status,503);
+});
+
+test("link, sync and unlink cannot race, and the lock is released after a failed upstream request", async () => {
+  const {env,site,call,platform}=await world();
+  const link = "/api/admin/platform/sites/" + site.id;
+  await call("PUT",link,{email:"sung@lab.tw"});
+  const started = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  platform.set(() => { started.resolve(); return release.promise; });
+  const job = runSync(env,site.id);
+  await started.promise;
+  try {
+    const busy = await call("PUT",link,{email:"",previous:"sung@lab.tw"});
+    assert.equal(busy.status,409);
+    assert.match(busy.json.error,/正在同步/);
+    await assert.rejects(runSync(env,site.id),e=>e.status===409);
+  } finally { release.reject(new Error("test upstream offline")); }
+  await assert.rejects(job,e=>e.status===502);
+  assert.equal((await call("PUT",link,{email:null,previous:"sung@lab.tw"})).status,200);
+});
+
+test("withdrawal matches both the older public entry and a newer unapproved edit in each language",async()=>{
+  const old=completeData({members:[M_PHD],publications:[P_NEW]});
+  const {env,site,call,platform}=await world({data:old});
+  await call("PUT","/api/admin/platform/sites/"+site.id,{email:"sung@lab.tw"});
+  await syncAllPlatform(env,T0+HOUR);
+  const changed=completeData({
+    members:[{...M_PHD,name:"林新名",name_en:"New Member"}],
+    publications:[{...P_NEW,title:"An amended entry after acceptance",pages:"241-247"}],
+  });
+  platform.set(changed);
+  await runSync(env,site.id,{source:"manual",now:T0+HOUR+10});
+  assert.match(await readAt(env,site,"en/members.html"),/New Member/);
+  assert.match(await readAt(env,site,"en/members.html","published"),/Hsin-Sheng Lin/);
+  assert.match(await readAt(env,site,"publications.html"),/An amended entry/);
+  platform.set(completeData({members:[],publications:[]}));
+  const r=await runSync(env,site.id,{source:"manual",now:T0+HOUR+20});
+  assert.equal(r.published,2);
+  for (const ref of ["draft","published"]) for(const prefix of ["","en/"]) {
+    assert.doesNotMatch(await readAt(env,site,prefix+"members.html",ref),/林新名|林新生|New Member|Hsin-Sheng Lin/);
+    assert.doesNotMatch(await readAt(env,site,prefix+"publications.html",ref),/10\.1111\/jan\.99999|An amended entry|Nurse-led telehealth/);
+  }
+});
+
+test("an entry added on just one language never claims the handwritten card in the other",()=>{
+  const files=sungFiles();
+  const member={...M_PHD,name:M_YU.name,name_en:"Example Student"};
+  const first=planSync({texts:files,data:cleanSiteData(completeData({members:[member],publications:[]}))});
+  const texts={...files,...first.texts};
+  assert.match(texts["en/members.html"],/Example Student/);
+  const retired=planSync({texts,map:first.map,data:cleanSiteData(completeData({members:[],publications:[]})),mode:"removals"});
+  assert.equal(retired.texts["members.html"],undefined);
+  assert.doesNotMatch(retired.texts["en/members.html"],/Example Student/);
 });

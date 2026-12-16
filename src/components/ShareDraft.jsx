@@ -11,7 +11,7 @@ export default function ShareDraft({ p, open, onClose }) {
   const siteId = p.cloudSite?.id;
   const [links, setLinks] = useState(null);
   const [days, setDays] = useState(7);
-  const [snapshot, setSnapshot] = useState(false);
+  const [snapshot, setSnapshot] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const [copied, setCopied] = useState(null);
@@ -73,6 +73,7 @@ export default function ShareDraft({ p, open, onClose }) {
           </label>
           <fieldset className="share-mode">
             <legend>對方看到的是</legend>
+            <p className="small-note">連結持有人都能看。建議分享固定版本，後續草稿仍保密。成員或成果撤回公開後，先前的預覽連結會失效。</p>
             <label>
               <input type="radio" checked={!snapshot} onChange={() => setSnapshot(false)} /> 最新的草稿（之後再改，對方重新整理就看到）
             </label>

@@ -55,7 +55,7 @@ import { embedBlock } from "../site/embeds.js";
 import { COLORS_FILE, readPalette, recolorMap, applyColorMap, writePreview, stripPreview, hasPreview, colorsRecord, restoreMap } from "../site/palette.js";
 import { directorySource, detectDevSource, urlSource, normalizePath, stagedSource, resolveFrom } from "../site/source.js";
 import { createPreviewCache, invalidatePreviewCache } from "../site/preview.js";
-import { detectCloud, cloudApi, cloudSource, redeemInviteFromUrl } from "../site/cloud.js";
+import { detectCloud, cloudApi, cloudSource, releaseSource, redeemInviteFromUrl } from "../site/cloud.js";
 import { pageLabel, saveMessage } from "../site/labels.js";
 export { pageLabel, saveMessage };
 // How long after the last change a cloud site's edits are saved as a draft.
@@ -408,7 +408,8 @@ export function useProject(notify) {
     try {
       // An autosave still on its way must land first, or the version before it would go live.
       await saveQueue.current;
-      const { site } = await cloudCalls.publish(cloudSiteId, commitId);
+      const expected = opts.expected || { draft:cloudSite.draft, published:cloudSite.published };
+      const { site } = await cloudCalls.publish(cloudSiteId, commitId, expected);
       publishedCache.current = {};
       setSyncTick((n) => n + 1);
       await refreshCloud();
@@ -428,7 +429,8 @@ export function useProject(notify) {
     setBusy(true);
     try {
       await saveQueue.current;
-      const r = await cloudCalls.restore(cloudSiteId, commitId);
+      const expected = { draft:cloudSite.draft, published:cloudSite.published };
+      const r = await cloudCalls.restore(cloudSiteId, commitId, expected);
       await refreshCloud();
       await openSource(cloudSource(r.site), current);
       notify(r.noop ? "目前內容已經和這一版相同。" : "已還原成這一版（另存為新版本），按「發布」後網站才會更新。");
@@ -740,10 +742,12 @@ export function useProject(notify) {
   };
   const itemKey = (zh, x) => [zh, x.section, x.behind, x.hash].join("|");
   // zh page → its out-of-sync sections (each with zh, en paths), minus 不用改.
-  async function syncFor(zhPath) {
-    const enPath = pairOf(zhPath, project.pages);
+  async function syncFor(zhPath, version) {
+    const enPath = pairOf(zhPath, version?.paths || project.pages);
     if (!cloudSiteId || !enPath || isEn(zhPath)) return [];
-    const [zhNow, enNow, zhBase, enBase] = await Promise.all([ensureLoaded(zhPath), ensureLoaded(enPath), publishedHtml(zhPath), publishedHtml(enPath)]);
+    const read = version ? (path) => version.text.get(path) : ensureLoaded;
+    const base = version ? (path) => version.published ? cloudCalls.readAt(cloudSiteId, path, version.published) : null : publishedHtml;
+    const [zhNow, enNow, zhBase, enBase] = await Promise.all([read(zhPath), read(enPath), base(zhPath), base(enPath)]);
     const dismissed = readDismissed();
     return outOfSync({ zhNow, zhBase, enNow, enBase })
       .filter((x) => !dismissed.has(itemKey(zhPath, x)))
@@ -779,10 +783,11 @@ export function useProject(notify) {
     setSyncTick((n) => n + 1);
   }
   // Every pair touched since the last publish (paths from 待發布), for 發布前檢查.
-  async function syncReport(paths) {
-    const zhPages = [...new Set(paths.filter((x) => /\.html?$/i.test(x)).map((x) => (isEn(x) ? pairOf(x, project.pages) : x)).filter(Boolean))];
+  async function syncReport(paths, version) {
+    const available = version?.paths || project.pages;
+    const zhPages = [...new Set(paths.filter((x) => /\.html?$/i.test(x)).map((x) => (isEn(x) ? pairOf(x, available) : x)).filter(Boolean))];
     const out = [];
-    for (const zh of zhPages) if (project.pages.includes(zh)) out.push(...(await syncFor(zh)));
+    for (const zh of zhPages) if (available.includes(zh)) out.push(...(await syncFor(zh, version)));
     return out;
   }
 
@@ -1344,12 +1349,15 @@ export function useProject(notify) {
   // pages; those also get the 中英不同步 and outside-link checks.
   // withDesign: false skips the 設計規範 checks (the getting-started list,
   // which re-runs on every edit, does not need them).
-  async function prepublishCheck(changed = [], { withDesign = true } = {}) {
-    const source = project?.source;
+  async function prepublishCheck(changed = [], { withDesign = true, expected } = {}) {
+    const source = expected ? await releaseSource(cloudSiteId, expected.draft) : project?.source;
     if (!source) return [];
-    const pages = await Promise.all(
-      project.pages.map(async (path) => ({ path, html: draftsRef.current[path]?.present ?? (await source.readText(path).catch(() => "")) })),
-    );
+    const paths = expected ? await source.listPages() : project.pages;
+    const pages = await Promise.all(paths.map(async (path) => ({
+      path,
+      html: expected ? await source.readText(path) : draftsRef.current[path]?.present ?? (await source.readText(path).catch(() => "")),
+    })));
+    const version = expected && { paths, published: expected.published, text: new Map(pages.map((p) => [p.path, p.html])) };
     let files = null;
     let listed = [];
     if (source.listFiles) {
@@ -1364,7 +1372,7 @@ export function useProject(notify) {
     if (cloudSiteId && changed.length) {
       const touched = new Set(changed);
       const [syncItems, dead] = await Promise.all([
-        syncReport([...touched]).catch(() => []),
+        version ? syncReport([...touched], version) : syncReport([...touched]).catch(() => []),
         (async () => {
           const where = new Map(); // url → [{ page, text }]
           for (const { path, html } of pages)
@@ -1399,7 +1407,10 @@ export function useProject(notify) {
         );
       if (dead.length) extra.deadlink = group(dead, (x) => x.page, (x) => x.text + "（" + x.reason + "）");
     }
-    return checkSite({ pages, files, siteFields: siteData?.fields || null, extra, design });
+    const siteFields = expected
+      ? files?.has(SITE_DATA) ? readSiteFields(await source.readText(SITE_DATA)).fields : null
+      : siteData?.fields || null;
+    return checkSite({ pages, files, siteFields, extra, design });
   }
 
   // What the 設計規範 checks read besides the pages: the site's CSS (unsaved
@@ -1509,7 +1520,7 @@ export function useProject(notify) {
   const imageDims = useRef(new Map()); // path:size → { w, h } (photos do not change in place)
   async function designInputs(source, pages, listed) {
     const cssPaths = listed.filter((f) => /\.css$/i.test(f.path) && !/(^|\/)(vendor|lib|node_modules)\//.test(f.path)).map((f) => f.path).slice(0, 12);
-    const styles = await Promise.all(cssPaths.map(async (path) => ({ path, text: draftsRef.current[path]?.present ?? (await source.readText(path).catch(() => "")) })));
+    const styles = await Promise.all(cssPaths.map(async (path) => ({ path, text: source.ref ? await source.readText(path) : draftsRef.current[path]?.present ?? (await source.readText(path).catch(() => "")) })));
     let members = null;
     const mp = pages.find((x) => !x.path.startsWith("en/") && /(^|\/)(members?|team|people)\.html?$/i.test(x.path));
     if (mp?.html) {
@@ -1521,7 +1532,7 @@ export function useProject(notify) {
             srcs.map(async (src) => {
               const path = resolveLink(mp.path, src);
               if (!path) return null;
-              const key = path + ":" + (listed.find((f) => f.path === path)?.size ?? "");
+              const key = (source.ref || "") + ":" + path + ":" + (listed.find((f) => f.path === path)?.size ?? "");
               if (imageDims.current.has(key)) return imageDims.current.get(key);
               const blob = await source.readBlob(path).catch(() => null);
               const dims = blob ? imageSize(new Uint8Array(await blob.slice(0, 65536).arrayBuffer())) : null;
@@ -2011,6 +2022,7 @@ export function useProject(notify) {
     autoFix: { plan: autoFixPlan, typeset: fixTypeset, pdf: fixPdfLabels, shrink: shrinkPhoto, crop: cropPhoto, alt: altForPhoto },
     autosave: { ...autosave, on: autosaveOn, pending: autosaveOn && contentDirty },
     flushAutosave: () => flushRef.current(),
+    waitForSaves: () => saveQueue.current,
     previewSkin,
     setTheme,
     revertTheme,

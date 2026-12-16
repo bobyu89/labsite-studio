@@ -6,7 +6,8 @@
 import { sitePlan, siteIdForHost } from "./plans.js";
 import { visitorSettings, formHtml, askHtml, submitForm, answerVisitor, privacyUrl } from "./visitors.js";
 import { hasFeature } from "../../src/site/plans.js";
-import { RepoError } from "./repo.js";
+import { RepoError, getSettings } from "./repo.js";
+import { PUBLICATION_PAGE, MEMBERS_PAGE, PUB_DATA_FILE } from "../../src/site/platformSync.js";
 import { getSite, loadTree, getCommit, blobStream } from "./repo.js";
 import { contentType, isHtml } from "./mime.js";
 import { serveFont, ownFonts, FONT_MARK } from "./fonts.js";
@@ -73,12 +74,33 @@ export function route(url, env) {
   return { slug: m[1], path: m[2].slice(1), prefix: `/${m[1]}/` };
 }
 
+// A withdrawal can be recorded just before a sync is interrupted. Old previews, a restored
+// draft and a public version that still needs manual review must not re-expose those records.
+const cleared = new Map();
+async function mayServeRecords(env, tree) {
+  const key = "platform-withdrawn:" + tree.siteId;
+  const rules = (await getSettings(env, [key]))[key];
+  if (!rules) return true;
+  const version = tree.siteId + ":" + tree.version;
+  if (cleared.get(version) === rules) return true;
+  try {
+    const { assertPublishable } = await import("./platform-privacy.js");
+    await assertPublishable(env, tree, rules);
+    if (cleared.size >= 32) cleared.delete(cleared.keys().next().value);
+    cleared.set(version,rules);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 async function publishedTree(env, slug) {
   const site = await getSite(env, slug);
   if (!site || site.slug !== slug || !site.published_commit) return null;
   const commit = await getCommit(env, site.published_commit);
   const tree = await loadTree(env, commit.tree_id);
   tree.siteId = site.id;
+  tree.version = commit.tree_id;
   tree.siteName = site.name;
   return tree;
 }
@@ -108,10 +130,13 @@ async function draftTree(env, slug, token, now = Date.now()) {
   const site = await getSite(env, slug);
   if (!site || site.slug !== slug) return null;
   const link = await env.DB.prepare("SELECT * FROM preview_links WHERE token = ? AND site_id = ?").bind(token, site.id).first();
-  if (!link || link.revoked_at || link.expires_at < now) return null;
+  if (!link || link.revoked_at != null || link.expires_at <= now) return null;
   const commit = await getCommit(env, link.commit_id || site.draft_commit);
   if (!commit || commit.site_id !== site.id) return null;
-  return loadTree(env, commit.tree_id);
+  const tree = await loadTree(env, commit.tree_id);
+  tree.siteId = site.id;
+  tree.version = commit.tree_id;
+  return tree;
 }
 
 // 招生報名表 and 訪客問答: the only POSTs this host takes, from the site's own pages.
@@ -219,16 +244,19 @@ export async function serve(request, env, ctx, fetchImpl = fetch) {
   }
   if (!entry) return notFound();
 
+  const managed = PUBLICATION_PAGE.test(path) || MEMBERS_PAGE.test(path) || PUB_DATA_FILE.test(path);
+  if ((draft || managed) && !await mayServeRecords(env, tree)) return notFound();
   const etag = `"${entry.hash}"`;
   const headers = {
     "Content-Type": contentType(path),
     ETag: etag,
-    "Cache-Control": isHtml(path) ? "public, max-age=0, must-revalidate" : "public, max-age=300",
+    "Cache-Control": managed ? "no-store" : isHtml(path) ? "public, max-age=0, must-revalidate" : "public, max-age=300",
     "X-Content-Type-Options": "nosniff",
   };
   if (draft) {
     headers["Cache-Control"] = "no-store";
     headers["X-Robots-Tag"] = "noindex, nofollow";
+    headers["Referrer-Policy"] = "no-referrer";
     if (isHtml(path) && request.method === "GET") {
       const html = await new Response(await blobStream(env, entry.hash)).text();
       const marked = /<body[^>]*>/i.test(html) ? html.replace(/<body[^>]*>/i, (b) => b + DRAFT_BAR) : DRAFT_BAR + html;

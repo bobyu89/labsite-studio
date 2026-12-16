@@ -1,16 +1,14 @@
 name: Deploy LabSite Cloud to Cloudflare
 
-# Every push to main tests, migrates D1 and deploys both Workers, so nobody
-# needs Node or wrangler on their own computer. Needs the repository secret
-# CLOUDFLARE_API_TOKEN (permissions: Workers Scripts: Edit, D1: Edit) and,
-# if the token can see more than one account, CLOUDFLARE_ACCOUNT_ID.
-# Without the token the job only prints how to set it up and still passes.
-# Worker secrets (ANTHROPIC_API_KEY, GITHUB_BACKUP_TOKEN, …) live in the
-# Cloudflare dashboard; a deploy does not touch them.
+# Test and build without deployment credentials. Only the migration and deployment steps
+# need Workers Scripts: Edit / D1: Edit. Worker secrets remain in Cloudflare.
 on:
   push:
     branches: [main]
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 concurrency:
   group: deploy-cloud
@@ -19,27 +17,31 @@ concurrency:
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    env:
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    timeout-minutes: 20
     steps:
-      - if: env.CLOUDFLARE_API_TOKEN == ''
-        run: echo "::notice::CLOUDFLARE_API_TOKEN is not set; skipping deploy (see cloud/README.md)."
-      - if: env.CLOUDFLARE_API_TOKEN != ''
-        uses: actions/checkout@v4
-      - if: env.CLOUDFLARE_API_TOKEN != ''
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
         with:
           node-version: 24
           cache: npm
           cache-dependency-path: |
             package-lock.json
             cloud/package-lock.json
-      - if: env.CLOUDFLARE_API_TOKEN != ''
-        run: npm ci && npm ci --prefix cloud
-      - if: env.CLOUDFLARE_API_TOKEN != ''
-        run: npm test
-      - if: env.CLOUDFLARE_API_TOKEN != ''
-        run: npm --prefix cloud run migrate:remote
-      - if: env.CLOUDFLARE_API_TOKEN != ''
-        run: npm --prefix cloud run deploy
+      - run: npm ci && npm ci --prefix cloud
+      - run: npm test
+      - run: npm run build
+      - name: Check deployment credential and apply D1 migrations
+        env: &cloud
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            echo "::error::CLOUDFLARE_API_TOKEN is missing. No database or Worker was changed. See cloud/README.md."
+            exit 1
+          fi
+          npm --prefix cloud run migrate:remote
+      - name: Deploy the API and public sites
+        env: *cloud
+        run: npm --prefix cloud run deploy:workers

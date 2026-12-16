@@ -1,6 +1,6 @@
-# Editor host: the LabSite editor + /api/*. Put Cloudflare Access in front of
-# this whole hostname (see cloud/README.md); the API verifies the Access JWT
-# and refuses everything when ACCESS_TEAM_DOMAIN / ACCESS_AUD are empty.
+# Editor host. The whole-host Access audience is optional. The /sso audience
+# is separate. Protected APIs still require a verified identity and site role
+# (see cloud/README.md).
 name = "labsite-studio-cloud"
 main = "src/api.js"
 compatibility_date = "2025-09-01"
@@ -81,8 +81,7 @@ SITE_URL_TEMPLATE = "https://labsite-sites.shiftguard-navicare.workers.dev/{slug
 # (src/entry.js /login). The same value as STUDIO_URL in wrangler.sites.toml.
 STUDIO_URL = "https://labsite-studio-cloud.shiftguard-navicare.workers.dev"
 # Optional Cloudflare Access: team domain (xxx.cloudflareaccess.com) and the
-# application's AUD tag. Empty = sign in with one-time invite links only
-# (`npm --prefix cloud run invite -- <email>` for the first admin).
+# application's AUD tag. Empty = use the editor login/session and optional /sso.
 # The team is the lab platform's (研究平台登入 below uses it). With ACCESS_AUD
 # empty it changes nothing for the rest of the editor.
 ACCESS_TEAM_DOMAIN = "solitary-fog-b0ae.cloudflareaccess.com"
@@ -94,8 +93,9 @@ ACCESS_AUD = ""
 # (a deploy from main replaces variables set in the dashboard). Empty = /sso
 # answers "not set up" and nobody signs in that way.
 SSO_ACCESS_AUD = "2fee938167a8a33e4249bcc665841ea261747266d4eb4bcb29dca81c939b0d10"
-# Sites made from a template (no GitHub repository of their own) are backed
-# up to sites/<slug>/ in this repository.
+# Keep unpublished drafts out of imported sources and GitHub Pages.
+# The repository below must be private. Each site gets its own sites/<slug>/ folder.
+BACKUP_SHARED_ONLY = "true"
 BACKUP_REPO = "bobyu89/labsite-backups"
 # Secret (wrangler secret put): GITHUB_BACKUP_TOKEN — fine-grained token with
 # Contents read/write on the backed-up repos. Without it, backup is skipped.

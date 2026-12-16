@@ -330,13 +330,19 @@ export default function Project({ p, device, setDevice, setConfirm }) {
   // site's teachers with a note (the same checks and changes are shown).
   const contributor = isCloud && p.cloudSite?.role === "contributor";
   const onRequestReview = async () => {
+    if (p.anyDirty && !(await p.saveAll())) return;
+    await p.waitForSaves();
     const pending = await p.cloudCalls.pending(p.cloudSite.id).catch(() => null);
+    if (!pending?.expected?.draft) {
+      p.setError("無法確認待審版本，請重新整理後再試。");
+      return;
+    }
     const changed = [...(pending?.files || []).map((f) => (Array.isArray(f) ? f[0] : f)), ...(p.dirtyPages || [])];
-    const checks = await p.prepublishCheck(changed).catch(() => null);
+    const checks = await p.prepublishCheck(changed, { expected: pending.expected }).catch(() => null);
     const note = { current: null };
     setConfirm({
       title: "請老師看看並發布？",
-      description: "修改會先存好，網站的老師會在「我的網站」和編輯畫面看到你的請求。老師發布前，訪客看到的還是舊的網站。",
+      description: `網站的老師會在「我的網站」和編輯畫面看到你的請求。${pending.expected.published ? "老師發布前，訪客仍看到原本的網站。" : "老師第一次發布後，訪客才能看到網站。"}`,
       body: (
         <>
           <label className="field review-note">
@@ -352,9 +358,8 @@ export default function Project({ p, device, setDevice, setConfirm }) {
       cancelLabel: "先不要",
       action: async () => {
         const text = note.current?.value || "";
-        if (p.anyDirty && !(await p.saveAll())) return;
         try {
-          await p.cloudCalls.requestReview(p.cloudSite.id, text);
+          await p.cloudCalls.requestReview(p.cloudSite.id, text, pending.expected);
           await p.refreshCloud();
           p.notify("已送給老師。老師發布後，網站就會更新。");
         } catch (e) {
@@ -364,9 +369,20 @@ export default function Project({ p, device, setDevice, setConfirm }) {
     });
   };
   const onPublish = async () => {
+    // Save first, then ask the teacher to approve the exact versions in the summary.
+    if (p.anyDirty && !(await p.saveAll())) return;
+    await p.waitForSaves();
     const pending = await p.cloudCalls.pending(p.cloudSite.id).catch(() => null);
+    if (!pending?.expected?.draft) {
+      p.setError("無法確認待發布版本，請重新整理後再試。公開網站保持不變。");
+      return;
+    }
     const changed = [...(pending?.files || []).map((f) => (Array.isArray(f) ? f[0] : f.path || f)), ...(p.dirtyPages || [])];
-    const checks = await p.prepublishCheck(changed).catch(() => null);
+    const checks = await p.prepublishCheck(changed, { expected: pending.expected }).catch(() => null);
+    if (!checks) {
+      p.setError("無法完成這一版的發布前檢查，請重新整理後再試。公開網站保持不變。");
+      return;
+    }
     const openCheck = (page) => {
       setConfirm(null);
       if (page) {
@@ -374,7 +390,7 @@ export default function Project({ p, device, setDevice, setConfirm }) {
         if (page !== p.current) switchPage(page);
       } else setTab("site");
     };
-    const warn = !!checks?.some((c) => c.level === "warn");
+    const warn = !checks || checks.some((c) => c.level === "warn");
     const body = (
       <>
         <PublishChecks
@@ -388,7 +404,7 @@ export default function Project({ p, device, setDevice, setConfirm }) {
             setPendingAsk({ page, text: "檢查這一頁有沒有錯字或不通順的地方。" });
           }}
         />
-        <PublishSummary p={p} pending={pending} unsaved={p.anyDirty ? unsavedNames() : []} me={p.cloud.me?.email} />
+        <PublishSummary p={p} pending={pending} unsaved={[]} me={p.cloud.me?.email} />
         <p className="small-note schedule-link">
           想在活動當天或指定時間才上線？
           <button
@@ -396,7 +412,7 @@ export default function Project({ p, device, setDevice, setConfirm }) {
             className="text-link"
             onClick={() => {
               setConfirm(null);
-              setScheduling(true);
+              setScheduling(pending.expected);
             }}
           >
             預約時間發布
@@ -404,10 +420,10 @@ export default function Project({ p, device, setDevice, setConfirm }) {
         </p>
       </>
     );
-    const previous = p.cloudSite?.published || null;
+    const previous = pending.expected.published;
     const done = (ok) => {
       if (!ok) return;
-      setPublished({ previous, first: firstOn });
+      setPublished({ previous, first: !previous, expected: { draft: pending.expected.draft, published: pending.expected.draft } });
       if (firstOn) {
         setFirstPublished(true);
         setFirstOn(false);
@@ -418,29 +434,15 @@ export default function Project({ p, device, setDevice, setConfirm }) {
         }
       }
     };
-    setConfirm(
-      p.anyDirty
-        ? {
-            title: "發布到網站？",
-            description: "會先把剛改的內容存好，再把網站更新成最新版本。這次會上線的修改：",
-            body,
-            confirmLabel: warn ? "仍要發布" : "發布",
-            confirmColor: "orange",
-            cancelLabel: "先不要",
-            action: async () => {
-              if (await p.saveAll()) done(await p.publishCloud(undefined, { message: false }));
-            },
-          }
-        : {
-            title: "發布到網站？",
-            description: "網站會在幾秒內更新，所有人都看得到。這次會上線的修改：",
-            body,
-            confirmLabel: warn ? "仍要發布" : "發布",
-            confirmColor: "orange",
-            cancelLabel: "先不要",
-            action: async () => done(await p.publishCloud(undefined, { message: false })),
-          },
-    );
+    setConfirm({
+      title: "發布到網站？",
+      description: `你正在確認已保存的版本 ${pending.expected.draft.slice(0, 7)}。發布後，所有訪客都能看到以下變更。`,
+      body,
+      confirmLabel: warn ? "仍要發布" : "發布",
+      confirmColor: "orange",
+      cancelLabel: "先不要",
+      action: async () => done(await p.publishCloud(pending.expected.draft, { message: false, expected: pending.expected })),
+    });
   };
 
   if (!p.project)
@@ -598,7 +600,7 @@ export default function Project({ p, device, setDevice, setConfirm }) {
     (publicationPages(p.pages).length > 0 || membersPage) && { id: "data", icon: <ListChecks size={30} />, title: "檢查論文和成員", text: "重複、英文頁缺漏、沒有 DOI", run: go(() => setTab("data")) },
     { id: "history", icon: <ClockCounterClockwise size={30} />, title: "找回舊版本", text: "看改了什麼，或還原成之前的樣子", run: go(() => setTab("history")) },
   ].filter(Boolean);
-  const startStatus = p.cloudSite?.unpublished ? "有修改還沒發布，訪客看到的還是舊的網站。" : "網站是最新的。";
+  const startStatus = p.cloudSite && !p.cloudSite.published ? "這是草稿，首次發布後訪客才能看到網站。" : p.cloudSite?.unpublished ? "有修改還沒發布，訪客看到的還是舊的網站。" : "網站是最新的。";
   const me = p.cloud?.me;
   const firstSteps =
     firstOn && isCloud
@@ -641,7 +643,7 @@ export default function Project({ p, device, setDevice, setConfirm }) {
               id: "publish",
               title: "完成第一個修改，按「發布」",
               text: "改首頁的一句話，按右上角的「發布」，訪客看到的網站就更新了。改錯了也能找回來。",
-              done: firstPublished,
+              done: firstPublished || !!p.cloudSite?.published,
               actions: [
                 {
                   label: "改首頁的一句話",
@@ -727,7 +729,7 @@ export default function Project({ p, device, setDevice, setConfirm }) {
                 className="text-link"
                 onClick={async () => {
                   try {
-                    await p.cloudCalls.cancelSchedule(p.cloudSite.id);
+                    await p.cloudCalls.cancelSchedule(p.cloudSite.id, p.cloudSite.schedule.id ?? p.cloudSite.schedule.setAt);
                     await p.refreshCloud();
                     p.notify("已取消預約發布。");
                   } catch (e) {
@@ -918,7 +920,7 @@ export default function Project({ p, device, setDevice, setConfirm }) {
           }}
         />
       )}
-      {isCloud && <ScheduleDialog p={p} open={scheduling} onClose={() => setScheduling(false)} />}
+      {isCloud && <ScheduleDialog p={p} expected={scheduling} open={!!scheduling} onClose={() => setScheduling(false)} />}
       {isCloud && <ShareDraft p={p} open={sharing} onClose={() => setSharing(false)} />}
       {isCloud && <LabProfile p={p} open={labOpen} onClose={() => setLabOpen(false)} canEdit={!contributor} />}
       {isCloud && !contributor && <TeamDialog p={p} open={teamOpen} onClose={() => setTeamOpen(false)} me={p.cloud?.me?.email} />}
@@ -1024,7 +1026,7 @@ export default function Project({ p, device, setDevice, setConfirm }) {
               onClick={async () => {
                 const previous = published.previous;
                 setPublished(null);
-                await p.publishCloud(previous, { message: "網站已回到發布前的樣子。你的修改還在草稿裡，改好後再按「發布」。" });
+                await p.publishCloud(previous, { expected: published.expected, message: "網站已回到發布前的樣子。你的修改還在草稿裡，改好後再按「發布」。" });
               }}
             >
               回到上一版
@@ -1035,7 +1037,7 @@ export default function Project({ p, device, setDevice, setConfirm }) {
       {guide && !tour && <EditorGuide onClose={() => setGuide(false)} isCloud={isCloud} hasAlbum={!!p.album?.ok} hasNews={hasNews} hasAi={aiOn} />}
       <div className={"studio-body" + (tab === "pair" || tab === "data" ? " wide-inspector" : "")}>
         <aside className="studio-left" aria-label="網站結構">
-          {isCloud && <ReviewBanner p={p} onPublish={onPublish} />}
+          {isCloud && <ReviewBanner key={p.cloudSite?.review?.id ?? p.cloudSite?.review?.at} p={p} onPublish={onPublish} />}
           {isCloud && p.cloudSite?.platform?.pending > 0 && (
             <div className="review-banner platform-banner" role="status">
               <p>

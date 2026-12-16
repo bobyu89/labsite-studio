@@ -51,7 +51,7 @@ export async function moveSitesOffSheets(env, fetchImpl = fetch, now = Date.now(
     }
     // Publish only this change: the new version must sit right on top of what is live.
     const published = wasClean && !result.noop && result.commit.parent_id === site.published_commit;
-    if (published) await publish(env, id, result.commit.id, { actor: SHEET_ACTOR, now });
+    if (published) await publish(env, id, result.commit.id, { actor: SHEET_ACTOR, now, expected:{draft:result.commit.id,published:site.published_commit} });
     await logEvent(env, id, "sheets_moved", result.commit.id, SHEET_ACTOR, parts.join("、") + (moved.errors.length ? "；" + moved.errors.join("；") : ""), now);
     out.push({ slug: site.slug, news: moved.news, events: moved.events, published, errors: moved.errors });
   }
