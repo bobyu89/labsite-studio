@@ -41,6 +41,9 @@ jobs:
             echo "::error::CLOUDFLARE_API_TOKEN is missing. No database or Worker was changed. See cloud/README.md."
             exit 1
           fi
+          # Verify recovery is available without publishing a database bookmark.
+          (cd cloud && npx wrangler d1 time-travel info labsite -c wrangler.api.toml --json > /dev/null)
+          echo "Verified D1 Time Travel before migrations at $(date -u +%FT%TZ)"
           npm --prefix cloud run migrate:remote
       - name: Deploy the API and public sites
         env: *cloud
