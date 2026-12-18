@@ -52,8 +52,12 @@ async function run(t) {
   freshSite();
   const record = { target: t.name, ok: true, steps: [] };
   const step = stepper(record);
-  const browser = await t.type.launch();
+  const executablePath = t.type.name() === "chromium" ? process.env.CHROMIUM_PATH : undefined;
+  const browser = await t.type.launch({ executablePath });
   const context = await browser.newContext(t.context);
+  // The synthetic editor flow has no reason to visit a real lab site or send analytics.
+  await context.route(/^https?:/, (route) => new URL(route.request().url()).origin === `http://127.0.0.1:${PORT}`
+    ? route.continue() : route.abort());
   const page = await context.newPage();
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message.split("\n")[0]));

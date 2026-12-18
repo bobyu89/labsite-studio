@@ -62,6 +62,8 @@ SITE_URL_TEMPLATE=http://127.0.0.1:8788/{slug}/
 
 測試在專案根目錄跑 `npm test`，`tests/cloud.test.js` 用 Node 內建 SQLite 執行真正的 migration 與 Worker 程式。
 
+根目錄與 `cloud/` 都跑過 `npm ci` 後，於根目錄執行 `npm audit` 和 `npm --prefix cloud audit` 檢查建置工具。關閉 GitHub 真實寫入測試所用的 `LABSITE_E2E_REPO` 和 `LABSITE_E2E_TOKEN` 後，`npm test` 即可驗證編輯器、雲端 API、平台橋接及還原。另可執行 `CHROMIUM_PATH=/usr/bin/chromium npm run test:browsers -- --only=chromium,pixel` 以本機 Chromium 和拋棄式網站副本模擬老師操作，其他瀏覽器仍使用 Playwright 安裝的版本。
+
 ## 部署
 
 目前上線中：
