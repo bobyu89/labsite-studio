@@ -740,11 +740,14 @@ test("corrupt or incomplete platform results can never masquerade as withdrawal"
   await call("PUT","/api/admin/platform/sites/"+site.id,{email:"sung@lab.tw"});
   await syncAllPlatform(env,T0+HOUR);
   const before=await getSite(env,site.id);
-  for(const broken of [{members:null},{publications:[]},{members:[M_PHD,M_PHD,M_PHD]},{publications:[{},P_NEW,P_CONF,P_OLD]}]) {
+  for(const broken of [{version:"PRIVATE-VALUE"},{members:null},{publications:[]},{members:[M_PHD,M_PHD,M_PHD]},{publications:[{},P_NEW,P_CONF,P_OLD]}]) {
     platform.set({"sung@lab.tw":{...completeData(),...broken}});
     const result=await call("POST","/api/sites/"+site.id+"/platform/sync",{});
     assert.equal(result.status,502);
     assert.match(result.json.error,/不完整/);
+    assert.doesNotMatch(JSON.stringify(result.json),/PRIVATE-VALUE/);
+    const status=await call("GET","/api/sites/"+site.id+"/platform");
+    assert.doesNotMatch(JSON.stringify(status.json),/PRIVATE-VALUE/);
     assert.deepEqual(await getSite(env,site.id),before);
   }
 });

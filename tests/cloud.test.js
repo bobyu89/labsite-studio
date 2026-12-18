@@ -2336,6 +2336,15 @@ test("精靈的 AI: a refused or failed request costs the invited teacher nothin
   assert.equal(last.path, "/api/wizard/plan");
 });
 
+test("unexpected service failures never include the underlying exception in an API response", async () => {
+  const env = fakeEnv({ DB: { prepare() { throw new Error("PRIVATE-SYNTHETIC-DETAIL"); } } });
+  const r = await createApp().request("http://localhost:8787/api/me", {}, env);
+  assert.equal(r.status, 500);
+  const answer = await r.json();
+  assert.match(answer.error, /保留編輯內容/);
+  assert.doesNotMatch(JSON.stringify(answer), /PRIVATE-SYNTHETIC-DETAIL/);
+});
+
 test("最近的錯誤: a short list, newest first, with keys taken out", async () => {
   const { recordError, recentErrors, ERRORS_KEPT } = await import("../cloud/src/errlog.js");
   const env = fakeEnv();

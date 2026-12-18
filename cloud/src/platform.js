@@ -99,8 +99,9 @@ export async function fetchSiteData(env, email) {
         raw.publications.some(p=>!["published","accepted"].includes(p.status)) || (raw.totals!=null && !data.complete))
       throw new Error("研究平台回傳的清單不完整，保留上一次內容。");
     return data;
-  } catch (e) {
-    throw new RepoError(502, e.message);
+  } catch {
+    // Do not persist upstream text (even a malformed version field) in the sync log.
+    throw new RepoError(502, "研究平台回傳的版本不符或清單不完整，保留上一次內容。");
   }
 }
 

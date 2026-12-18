@@ -189,7 +189,7 @@ export function createApp({ fetchImpl = (...a) => fetch(...a) } = {}) {
     // An unexpected error's own message can quote what someone typed: keep its kind and where it was thrown.
     const where = String(err?.stack || "").split("\n").filter((l) => /^\s*at /.test(l)).slice(0, 3).map((l) => l.trim()).join(" ");
     await keep(500, "伺服器發生錯誤", `${err?.name || "Error"} ${where}`.trim());
-    return c.json({ error: "伺服器發生錯誤：" + (err.message || err) }, 500);
+    return c.json({ error: "伺服器暫時無法完成操作。請保留編輯內容，重新整理後核對最新版本。" }, 500);
   });
 
   // Where things run, for the check after a deploy: the data centre this
