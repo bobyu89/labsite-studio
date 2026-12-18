@@ -752,6 +752,23 @@ test("corrupt or incomplete platform results can never masquerade as withdrawal"
   }
 });
 
+test("bad platform data shows teachers one message; the admin's error log tells the causes apart without upstream text",async()=>{
+  const {env,site,call}=await world({data:completeData()});
+  await call("PUT","/api/admin/platform/sites/"+site.id,{email:"sung@lab.tw"});
+  const trap={get id(){ throw new TypeError("PRIVATE-VALUE"); }};
+  const cases=[["PRIVATE-VALUE",/^format$/],[{...completeData(),version:"PRIVATE-VALUE"},/^version:invalid$/],[{...completeData(),version:2},/^version:2$/],
+    [{...completeData(),members:null},/^rows$/],[{...completeData(),members:[trap]},/^TypeError at \S/]];
+  for(const [raw,detail] of cases) {
+    env.LAB_PLATFORM.siteData=async()=>raw;
+    const result=await call("POST","/api/sites/"+site.id+"/platform/sync",{});
+    assert.equal(result.status,502);
+    assert.equal(result.json.error,"研究平台回傳的版本不符或清單不完整，保留上一次內容。");
+    const [latest]=(await call("GET","/api/admin/errors")).json.errors;
+    assert.match(latest.detail,detail);
+    assert.doesNotMatch(JSON.stringify(latest),/PRIVATE-VALUE/);
+  }
+});
+
 test("withdrawal cannot carry a private draft live or be reversed by publishing old history",async()=>{
   const {env,site,call,platform}=await world({data:completeData()});
   const path="/api/sites/"+site.id;

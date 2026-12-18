@@ -166,30 +166,33 @@ function later(c, p) {
   }
 }
 
+// 最近的錯誤: every 5xx is kept for the admin (who, where it ran, what the AI service said).
+// An unexpected error's own message can quote what someone typed: keep only its kind and where it was thrown.
+async function keepFailure(c, err) {
+  const known = err instanceof RepoError;
+  const status = known ? err.status : 500;
+  if (status < 500) return { status, error: err.message };
+  const where = known ? "" : String(err?.stack || "").split("\n").filter((l) => /^\s*at /.test(l)).slice(0, 3).map((l) => l.trim()).join(" ");
+  const message = known ? err.message : "伺服器發生錯誤";
+  const detail = known ? err.detail : `${err?.name || "Error"} ${where}`.trim();
+  const cf = c.req.raw.cf || {};
+  const entry = { status, method: c.req.method, path: new URL(c.req.url).pathname, message, detail, colo: cf.colo, country: cf.country, user: c.get("user")?.email };
+  console.error("api", status, entry.method, entry.path, "colo=" + (cf.colo || "?"), message, detail || "");
+  const job = recordError(c.env, entry);
+  try {
+    c.executionCtx.waitUntil(job);
+  } catch {
+    await job; // no execution context (tests, the dev server)
+  }
+  return { status, error: known ? err.message : "伺服器暫時無法完成操作。請保留編輯內容，重新整理後核對最新版本。" };
+}
+
 export function createApp({ fetchImpl = (...a) => fetch(...a) } = {}) {
   const app = new Hono();
 
   app.onError(async (err, c) => {
-    // 最近的錯誤: every 5xx is kept for the admin (who, where it ran, what the AI service said).
-    const keep = async (status, message, detail) => {
-      const cf = c.req.raw.cf || {};
-      const entry = { status, method: c.req.method, path: new URL(c.req.url).pathname, message, detail, colo: cf.colo, country: cf.country, user: c.get("user")?.email };
-      console.error("api", status, entry.method, entry.path, "colo=" + (cf.colo || "?"), message, detail || "");
-      const job = recordError(c.env, entry);
-      try {
-        c.executionCtx.waitUntil(job);
-      } catch {
-        await job; // no execution context (tests, the dev server)
-      }
-    };
-    if (err instanceof RepoError) {
-      if (err.status >= 500) await keep(err.status, err.message, err.detail);
-      return c.json({ error: err.message, ...err.extra }, err.status);
-    }
-    // An unexpected error's own message can quote what someone typed: keep its kind and where it was thrown.
-    const where = String(err?.stack || "").split("\n").filter((l) => /^\s*at /.test(l)).slice(0, 3).map((l) => l.trim()).join(" ");
-    await keep(500, "伺服器發生錯誤", `${err?.name || "Error"} ${where}`.trim());
-    return c.json({ error: "伺服器暫時無法完成操作。請保留編輯內容，重新整理後核對最新版本。" }, 500);
+    const failure = await keepFailure(c, err);
+    return c.json(err instanceof RepoError ? { error: err.message, ...err.extra } : { error: failure.error }, failure.status);
   });
 
   // Where things run, for the check after a deploy: the data centre this
@@ -810,8 +813,7 @@ export function createApp({ fetchImpl = (...a) => fetch(...a) } = {}) {
       try {
         await send({ type: "done", result: await run((text) => send({ type: "text", text })) });
       } catch (e) {
-        if (!(e instanceof RepoError)) console.error(e);
-        await send({ type: "error", status: e instanceof RepoError ? e.status : 500, error: e instanceof RepoError ? e.message : "伺服器發生錯誤：" + (e.message || e) });
+        await send({ type: "error", ...(await keepFailure(c, e)) });
       } finally {
         await writer.close().catch(() => {});
       }

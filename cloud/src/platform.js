@@ -97,11 +97,15 @@ export async function fetchSiteData(env, email) {
       new Set(cleaned.map(row=>row.id)).size===cleaned.length;
     if (!data.teacher.name || !validRows(raw.members,data.members) || !validRows(raw.publications,data.publications) ||
         raw.publications.some(p=>!["published","accepted"].includes(p.status)) || (raw.totals!=null && !data.complete))
-      throw new Error("研究平台回傳的清單不完整，保留上一次內容。");
+      throw Object.assign(new Error("研究平台回傳的清單不完整，保留上一次內容。"), { rows: true });
     return data;
-  } catch {
+  } catch (e) {
     // Do not persist upstream text (even a malformed version field) in the sync log.
-    throw new RepoError(502, "研究平台回傳的版本不符或清單不完整，保留上一次內容。");
+    // The admin's 最近的錯誤 gets only a classification of our own making.
+    const v = raw?.version;
+    const detail = typeof raw !== "object" ? "format" : v !== 1 ? "version:" + (Number.isInteger(v) ? v : "invalid") : e?.rows ? "rows" :
+      `${e?.name || "Error"} ${String(e?.stack || "").split("\n").find((l) => /^\s*at /.test(l))?.trim() || ""}`.trim();
+    throw Object.assign(new RepoError(502, "研究平台回傳的版本不符或清單不完整，保留上一次內容。"), { detail });
   }
 }
 

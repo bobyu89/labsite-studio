@@ -2765,6 +2765,54 @@ test("AI 助手邊寫邊顯示: ?stream=1 sends the answer in pieces, then the c
   assert.match(capped.headers.get("Content-Type"), /json/);
 });
 
+test("AI 助手邊寫邊顯示: an unexpected error mid-stream gets the fixed message, and the admin log keeps only its kind and place", async () => {
+  const reply = JSON.stringify({ reply: "好的。", changes: [] });
+  const sse = (events) => events.map((e) => `event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`).join("");
+  const fetchImpl = scriptedFetch([
+    [
+      "api.anthropic.com/v1/messages",
+      () => ({
+        headers: { "Content-Type": "text/event-stream" },
+        body: sse([
+          { type: "message_start", message: { id: "m", type: "message", role: "assistant", model: "claude-opus-5-5", content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 1, output_tokens: 0 } } },
+          { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
+          { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: reply } },
+          { type: "content_block_stop", index: 0 },
+          { type: "message_delta", delta: { stop_reason: "end_turn", stop_sequence: null }, usage: { output_tokens: 5 } },
+          { type: "message_stop" },
+        ]),
+      }),
+    ],
+  ]);
+  const env = fakeEnv();
+  const site = await seed(env);
+  const app = createApp({ fetchImpl });
+  await app.request("http://localhost/api/admin/ai", jsonReq("PUT", { key: TEST_KEY }), env);
+  const prepare = env.DB.prepare.bind(env.DB);
+  env.DB.prepare = (sql) => {
+    if (/INSERT INTO events/.test(sql)) throw new TypeError("cannot read 把標題改短 of undefined");
+    return prepare(sql);
+  };
+  const logged = [];
+  const original = console.error;
+  console.error = (...a) => logged.push(a.map(String).join(" "));
+  let lines;
+  try {
+    const res = await app.request(`http://localhost/api/sites/${site.id}/assistant?stream=1`, jsonReq("POST", { message: "把標題改短", context: { page: { path: "index.html", fields: [] } } }), env);
+    lines = (await res.text()).trim().split("\n").map((l) => JSON.parse(l));
+  } finally {
+    console.error = original;
+  }
+  env.DB.prepare = prepare;
+  assert.deepEqual(lines.at(-1), { type: "error", status: 500, error: "伺服器暫時無法完成操作。請保留編輯內容，重新整理後核對最新版本。" });
+  assert.ok(logged.length && logged.every((l) => !l.includes("把標題改短")), "the console gets the kind and place, not the message");
+  const errors = (await (await app.request("http://localhost/api/admin/errors", {}, env)).json()).errors;
+  assert.equal(errors.length, 1);
+  assert.deepEqual([errors[0].status, errors[0].path, errors[0].message], [500, `/api/sites/${site.id}/assistant`, "伺服器發生錯誤"]);
+  assert.match(errors[0].detail, /^TypeError at /);
+  assert.doesNotMatch(JSON.stringify(errors), /把標題改短/);
+});
+
 test("the old gallery migration removes both settings without storing or logging a credential", async () => {
   const patch = PATCHES.find(p => p.path === "js/data.js" && p.message.includes("活動相簿"));
   const source = [
