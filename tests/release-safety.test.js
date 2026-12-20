@@ -135,3 +135,112 @@ test("racing schedulers log a single publication and consume the approval exactl
   assert.equal((await env.DB.prepare("SELECT COUNT(*) n FROM events WHERE kind='publish'").first()).n,1);
   assert.equal((await getSettings(env,["schedule:"+id]))["schedule:"+id],undefined);
 });
+
+async function approved() {
+  const setup = await fixture();
+  const { id, api, env } = setup;
+  const before = (await api.pending(id)).expected;
+  const { undoId } = await api.publish(id, before.draft, before);
+  const expected = expectedVersion(await getSite(env, id));
+  assert.ok(undoId);
+  assert.deepEqual(expected, { draft: before.draft, published: before.draft });
+  return { ...setup, expected, before, undoId };
+}
+
+test("a one-use undo moves the public pointer only, leaving the saved draft available for review", async () => {
+  const { api, id, env, expected, before, undoId } = await approved();
+  await assert.rejects(() => api.publish(id, before.published, expected), isConflict);
+  await assert.rejects(() => api.undoPublication(id, undoId), isConflict);
+  await assert.rejects(() => api.undoPublication(id, "wrong", expected), isConflict);
+  const result = await api.undoPublication(id, undoId, expected);
+  assert.equal(result.site.published, before.published);
+  assert.equal(result.site.draft, before.draft);
+  assert.deepEqual((await api.pending(id)).expected, before);
+  assert.equal(await api.readAt(id, "index.html", "published"), "公開首頁");
+  assert.equal(await api.readAt(id, "index.html", "draft"), "老師預計發布的內容");
+  await assert.rejects(() => api.undoPublication(id, undoId, expected), isConflict);
+  const again = await api.publish(id, before.draft, before);
+  assert.notEqual(again.undoId, undoId);
+  // Even when both pointers are identical again, the original dialog is stale.
+  await assert.rejects(() => api.undoPublication(id, undoId, expected), isConflict);
+  assert.deepEqual(expectedVersion(await getSite(env, id)), expected);
+  assert.equal((await env.DB.prepare("SELECT COUNT(*) n FROM events WHERE kind='publish'").first()).n, 3);
+});
+
+test("undo belongs to the approving teacher, and a request cannot select an arbitrary commit", async () => {
+  const { api, id, env, site, request, expected, undoId } = await approved();
+  const other = "other@lab.test";
+  await addMember(env, id, other, "admin@lab.tw");
+  const as = (email) => cloudApi((path, init) => request(path, {
+    ...init, headers: { ...init.headers, "X-Dev-Email": email },
+  }));
+  await assert.rejects(() => as(other).undoPublication(id, undoId, expected), isConflict);
+  await env.DB.prepare("UPDATE members SET role='contributor' WHERE site_id=? AND email=?").bind(id, other).run();
+  await assert.rejects(() => as(other).undoPublication(id, undoId, expected), (e) => e.status === 403);
+  const res = await request("/api/sites/" + id + "/publish/undo", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ undoId, expected, commit: site.published_commit }),
+  });
+  assert.equal(res.status, 400);
+  assert.deepEqual(expectedVersion(await getSite(env, id)), expected);
+  await change(env, id, "助理又修改過了");
+  await assert.rejects(() => api.undoPublication(id, undoId, expected), isConflict);
+  const newer = (await api.pending(id)).expected;
+  await assert.rejects(() => api.undoPublication(id, undoId, newer), isConflict);
+  assert.equal(await api.readAt(id, "index.html", "published"), "老師預計發布的內容");
+  assert.equal(await api.readAt(id, "index.html", "draft"), "助理又修改過了");
+});
+
+test("undo rechecks the receipt, privacy rules, permissions and both version pointers in its D1 transaction", async () => {
+  for (const mode of ["permission", "receipt", "privacy", "edit"]) {
+    const { env, id, api, expected, undoId } = await approved();
+    const batch = env.DB.batch;
+    env.DB.batch = async (statements) => {
+      env.DB.batch = batch;
+      if (mode === "permission") await env.DB.prepare("UPDATE members SET role='contributor' WHERE site_id=? AND email=?").bind(id, editor).run();
+      if (mode === "receipt") await env.DB.prepare("DELETE FROM settings WHERE key=?").bind("publish-undo:" + id).run();
+      if (mode === "privacy") await env.DB.prepare("INSERT INTO settings (key,value,updated_at) VALUES (?, ?, ?)")
+        .bind("platform-withdrawn:" + id, '{"members":{},"pubs":{}}', Date.now()).run();
+      if (mode === "edit") await change(env, id, "新的草稿");
+      return batch(statements);
+    };
+    await assert.rejects(() => api.undoPublication(id, undoId, expected), isConflict, mode);
+    assert.equal((await getSite(env, id)).published_commit, expected.published, mode);
+    assert.equal((await env.DB.prepare("SELECT COUNT(*) n FROM events WHERE kind='publish'").first()).n, 1, mode);
+  }
+});
+
+test("undo refuses missing release content and does not race another confirmation", async () => {
+  const { env, site, id, api, expected, undoId } = await approved();
+  const { tree } = await resolveRef(env, site, "published");
+  const key = "b/" + tree.get("index.html").hash;
+  const saved = env.BLOBS.store.get(key);
+  env.BLOBS.store.delete(key);
+  await assert.rejects(() => api.undoPublication(id, undoId, expected), isConflict);
+  assert.deepEqual(expectedVersion(await getSite(env, id)), expected);
+  env.BLOBS.store.set(key, saved);
+  const undo = () => api.undoPublication(id, undoId, expected);
+  const results = await Promise.allSettled([undo(), undo()]);
+  assert.equal(results.filter((r) => r.status === "fulfilled").length, 1);
+  assert.equal(results.filter((r) => isConflict(r.reason || {})).length, 1);
+  assert.equal((await env.DB.prepare("SELECT COUNT(*) n FROM events WHERE kind='publish'").first()).n, 2);
+});
+
+test("a first publication has no undo receipt, and a subsequent different release invalidates the old one", async () => {
+  const { env, api } = await fixture();
+  const first = await createSite(env, {
+    slug: "newsite", name: "新網站", author: editor, files: [file("首頁")], message: "建立", live: false,
+  });
+  await addMember(env, first.id, editor, "admin@lab.tw");
+  const initial = await api.publish(first.id, first.draft_commit, expectedVersion(first));
+  assert.equal(initial.undoId, null);
+  const second = (await change(env, first.id, "修改")).commit;
+  const pending = await api.pending(first.id);
+  const result = await api.publish(first.id, second.id, pending.expected);
+  assert.ok(result.undoId);
+  const next = (await change(env, first.id, "自動同步")).commit;
+  await publish(env, first.id, next.id, { actor: "LabSite 同步", expected: (await api.pending(first.id)).expected });
+  const current = await getSite(env, first.id);
+  await assert.rejects(() => api.undoPublication(first.id, result.undoId, expectedVersion(current)), isConflict);
+  assert.equal((await getSettings(env, ["publish-undo:" + first.id]))["publish-undo:" + first.id], undefined);
+});

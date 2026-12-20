@@ -1,0 +1,73 @@
+/* The project itself uses the same styles as the hosted editor. */
+.trial-label {
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.trial-opening {
+  margin: 15vh auto;
+  text-align: center;
+}
+
+.trial-options {
+  display: grid;
+  gap: 12px;
+  margin-top: 20px;
+}
+.trial-options p {
+  margin: 0;
+  line-height: 1.7;
+}
+
+.trial-pages {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0;
+}
+.trial-pages select {
+  border: 1px solid var(--gray-7);
+  border-radius: 6px;
+  padding: 5px;
+  max-width: 100%;
+  font: inherit;
+  background: white;
+}
+.trial-visitor .editor-canvas {
+  height: clamp(360px, 65dvh, 800px);
+}
+.trial-visitor .canvas-frame,
+.trial-visitor .canvas-frame iframe {
+  min-height: 0;
+}
+.trial-visitor .canvas-frame {
+  margin: 8px;
+}
+.trial-visitor .canvas-frame.mobile {
+  max-width: calc(100% - 16px);
+  margin-inline: auto;
+}
+.trial-visitor .canvas-caption {
+  padding: 0 10px 8px;
+  margin: 0;
+}
+.trial-changes {
+  overflow-wrap: anywhere;
+  max-height: 24vh;
+  overflow: auto;
+}
+
+@media (max-width: 600px) {
+  .trial-visitor .canvas-toolbar {
+    flex-wrap: wrap;
+    height: auto;
+    gap: 4px;
+    padding: 6px 8px;
+  }
+  .trial-visitor .canvas-path,
+  .trial-visitor .canvas-dimension {
+    display: none;
+  }
+}

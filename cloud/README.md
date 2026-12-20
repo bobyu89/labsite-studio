@@ -28,6 +28,7 @@ labsite-studio-cloud  (Worker：編輯器 + /api)
 | 檔案 | 職責 |
 |---|---|
 | `src/repo.js` | 版本庫核心：blob、tree、commit、草稿指標的 compare-and-swap、發布、還原、成員 |
+| `src/intake-review.js` | 從公開版本整理招生文字，登記每站最近一次核對 |
 | `src/api.js` | 編輯器用的 API（Hono），每個請求先驗證登入、再檢查是否為該網站成員 |
 | `src/auth.js` | 判斷登入者：Cloudflare Access 的 JWT（有設定時）或登入 cookie |
 | `src/sessions.js` | 邀請連結與登入狀態，只存 SHA-256 |
@@ -130,6 +131,16 @@ npx --prefix cloud wrangler secret put ANTHROPIC_API_KEY -c cloud/wrangler.api.t
 ```
 
 沒有金鑰時，編輯器不顯示這兩個功能。本機想試介面但沒有金鑰：`npm --prefix cloud run dev:node:ai-mock` 會回傳固定的模擬回應，不呼叫 API；加上 `-- --no-key` 則從沒有金鑰的狀態開始，用來試「平台設定」頁（任何 `sk-ant-…` 格式的字串都會通過模擬的連線測試）。
+
+### 招生資訊核對
+
+已登入的網站成員可用 `GET /api/sites/:id/intake-review` 讀取公開版已標記的招生文字、位置與最近一次核對。使用有招生報名表功能的方案時，老師還可看到報名表開關和設定頁面。回應不含報名紀錄。未發布的站點沒有公開招生內容。
+
+老師以 `PUT /api/sites/:id/intake-review` 登記。請帶上讀取時的 `published`、上次紀錄的 `previous` 識別碼（首次為 `null`）、`source` 和 `nextDate`。依據可選 `principal`、`meeting`、`department` 或 `guide`。下次核對日使用台北日期的 `YYYY-MM-DD`，須晚於今天，空字串代表不設定。逾期或不一致的招生欄位要先修正並發布。若版本、權限或前一筆核對已變更，須重新讀取再確認。
+
+只在既有 D1 的 `settings` 存一筆 `intake-review:<siteId>`。核對人由伺服器依登入帳號填入。寫入時會驗證公開 HTML，並將指向公開版本的 `intake_review` 事件一同寫進 `events`。核對不產生網站版本，不寄通知，也不調整發布排程或報名表設定。編輯器與 API Worker 須一起更新，不需新資料表。
+
+在專案根目錄先執行 `npm run build` 再執行 `npm --prefix cloud run test:intake`。測試用 Wrangler 的 `--dry-run` 打包兩個 Worker，Miniflare 在本機套用資料庫結構、載入範本並驗證版本及訪客看到的 HTML，結束後清除暫存資料。現有的開發與正式資料庫都不受影響。
 
 ### 自動保存
 

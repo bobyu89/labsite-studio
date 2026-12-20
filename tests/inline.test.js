@@ -1,8 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import "./dom.js";
+import { createHistory, historyReducer } from "../src/domain/history.js";
 import { parsePage, sectionElements, applyInlineText, editHtml, pathOf } from "../src/site/page.js";
-import { buildPreview, createPreviewCache } from "../src/site/preview.js";
+import { buildPreview, createPreviewCache, previewTextChange } from "../src/site/preview.js";
 
 const PAGE = [
   "<!DOCTYPE html>",
@@ -67,4 +68,50 @@ test("the preview marks plain text as typeable, but not cards, photos or animate
   assert.ok(srcdoc.includes("window.__lsInline=1;"));
   const off = await buildPreview({ html: PAGE, pagePath: "index.html", source, cache: createPreviewCache() });
   assert.ok(!off.srcdoc.includes("window.__lsInline=1;"));
+});
+
+test("a preview edit is one undo step, even across pauses, and the next focus starts a new step", () => {
+  const edit = (value, at, session) => ({ type: "change", session, update: () => value, at });
+  const original = createHistory("原文");
+  const session = Symbol();
+  let h = historyReducer(original, edit("臨床", 10, session));
+  h = historyReducer(h, edit("臨床照護", 3010, session));
+  h = historyReducer(h, { type: "inline-end", session });
+  assert.deepEqual(h.past, ["原文"]);
+  assert.equal(h.inline, undefined);
+  assert.equal(historyReducer(h, { type: "undo" }).present, "原文");
+  h = historyReducer(h, edit("臨床照護研究室", 3011, Symbol()));
+  assert.deepEqual(h.past, ["原文", "臨床照護"]);
+  const stale = historyReducer(h, { type: "inline-end", session, cancel: true });
+  assert.equal(stale, h);
+});
+
+test("Escape restores the exact undo and redo history, even at the history limit", () => {
+  let h = createHistory("最初");
+  for (let i = 0; i < 32; i++) h = historyReducer(h, { type: "change", update: () => String(i), at: i });
+  const session = Symbol();
+  const preview = { type: "change", session, update: () => "尚未確認", at: 5000 };
+  const cancel = { type: "inline-end", session, cancel: true };
+  for (const start of [h, historyReducer(h, { type: "undo" })]) {
+    const typed = historyReducer(start, preview);
+    assert.equal(typed.future.length, 0);
+    assert.equal(historyReducer(typed, cancel), start);
+    assert.equal(historyReducer(typed, { ...preview, update: () => start.present }), start);
+    const later = historyReducer(typed, { type: "change", update: () => "從欄位修改", at: 5001 });
+    assert.equal(historyReducer(later, cancel), later);
+  }
+});
+
+test("a live inspector patch is limited to one plain text element and no other page changes", () => {
+  const { doc } = parsePage(PAGE);
+  const focus = pathOf(doc.querySelector(".lede"), sectionElements(doc)[0]).join(".");
+  const after = editHtml(PAGE, (d) => { d.querySelector(".lede").textContent = "研究 A < B"; });
+  assert.deepEqual(previewTextChange(PAGE, after, 0, focus), {
+    id: "s0/" + focus, before: "一句介紹。", after: "研究 A < B",
+  });
+  assert.equal(previewTextChange(PAGE, after.replace("卡片", "也改了卡片"), 0, focus), null);
+  assert.equal(previewTextChange(PAGE, after.replace("lede", "another"), 0, focus), null);
+  assert.equal(previewTextChange(PAGE, after, 0, h1Path(doc).join(".")), null);
+  assert.equal(previewTextChange(PAGE, after, 2, focus), null);
+  assert.equal(previewTextChange(PAGE, after, 0, "invalid"), null);
 });

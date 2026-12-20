@@ -31,6 +31,7 @@ import { readAlbum, writeAlbum, defaultCaption, albumPath } from "../site/album.
 import { readNews, writeNews, detachSheet } from "../site/news.js";
 import { moveOffSheets } from "../site/sheets.js";
 import { checkSite, externalLinks, resolveLink } from "../site/publishCheck.js";
+import { academicRelease } from "../site/academicRelease.js";
 import { imageSize } from "../site/designCheck.js";
 import { typesetChanges, applyTypeset, pdfLinks, applyPdfLabels, targetShape, offShape, cropBox, replaceImageSrc, setMissingAlt } from "../site/autofix.js";
 import { memberLists } from "../site/semester.js";
@@ -53,7 +54,7 @@ import {
 import { blockById } from "../site/blockCatalog.js";
 import { embedBlock } from "../site/embeds.js";
 import { COLORS_FILE, readPalette, recolorMap, applyColorMap, writePreview, stripPreview, hasPreview, colorsRecord, restoreMap } from "../site/palette.js";
-import { directorySource, detectDevSource, urlSource, normalizePath, stagedSource, resolveFrom } from "../site/source.js";
+import { directorySource, detectDevSource, urlSource, normalizePath, stagedSource, resolveFrom, isPagePath } from "../site/source.js";
 import { createPreviewCache, invalidatePreviewCache } from "../site/preview.js";
 import { detectCloud, cloudApi, cloudSource, releaseSource, redeemInviteFromUrl } from "../site/cloud.js";
 import { pageLabel, saveMessage } from "../site/labels.js";
@@ -124,7 +125,9 @@ function sortPages(pages) {
     .sort((a, b) => rank(a) - rank(b) || key(a) - key(b) || a.localeCompare(b));
 }
 
-export function useProject(notify) {
+// A bundled example can supply a source on mount. It never needs to
+// discover a server, inspect saved repositories, or finish an OAuth flow.
+export function useProject(notify, initialSource = null) {
   const [project, setProject] = useState(null);
   const [drafts, setDrafts] = useState({});
   const [originals, setOriginals] = useState({});
@@ -152,7 +155,10 @@ export function useProject(notify) {
   // Images picked but not yet saved: site path → { file, page }. They are
   // written in the same commit as the page that references them.
   const [staged, setStaged] = useState({});
-  const [busy, setBusy] = useState(false);
+  const [working, setBusy] = useState(false);
+  const [loadingPage, setLoadingPage] = useState(null);
+  const busy = working || !!loadingPage;
+  const navigation = useRef(0);
   const saveQueue = useRef(Promise.resolve());
   // { status: "idle" | "saving" | "saved" | "error", at, error }
   const [autosave, setAutosave] = useState({ status: "idle", at: null, error: null });
@@ -161,21 +167,25 @@ export function useProject(notify) {
   const [devInfo, setDevInfo] = useState(null);
   // LabSite Cloud: "checking" until /api/me answers; "ready" when this page is
   // served by the cloud editor and someone is signed in; "off" elsewhere.
-  const [cloud, setCloud] = useState({ status: "checking", me: null, error: null });
+  const [cloud, setCloud] = useState({ status: initialSource ? "off" : "checking", me: null, error: null });
   const cloudCalls = useMemo(() => cloudApi(), []);
   const cache = useRef(createPreviewCache());
   const scrolls = useRef({});
   const [gh, setGh] = useState({
-    token: local.get(TOKEN_KEY) || "",
+    token: initialSource ? "" : local.get(TOKEN_KEY) || "",
     user: null,
     config: null,
-    busy: true,
+    busy: !initialSource,
     error: null,
-    lastRepo: local.get(REPO_KEY) || "",
+    lastRepo: initialSource ? "" : local.get(REPO_KEY) || "",
   });
   const openGithubRef = useRef(null);
 
   useEffect(() => {
+    if (initialSource) {
+      openSource(initialSource);
+      return;
+    }
     (async () => {
       const invite = await redeemInviteFromUrl();
       const c = await detectCloud();
@@ -244,35 +254,43 @@ export function useProject(notify) {
     return () => window.removeEventListener("beforeunload", onLeave);
   }, [anyDirty]);
 
+  // A late read must not replace a newer selection, including a return to
+  // a cached page. Keep the old page and selection together until success.
   const openPage = useCallback(
-    async (path, source = project?.source) => {
-      if (!source) return;
-      setFocus(null);
-      setSelected(0);
-      // Reuse a loaded draft only for the project already open; a freshly
-      // opened source (new project, or a reload after restore) always reads.
-      if (source === project?.source && drafts[path]) {
-        setCurrent(path);
-        return;
-      }
-      setBusy(true);
+    async (path, { source, section = 0 } = {}) => {
+      const from = source || project?.source;
+      if (!from) return false;
+      const request = ++navigation.current;
       try {
-        const html = await source.readText(path);
-        parsePage(html);
-        setOriginals((o) => ({ ...o, [path]: html }));
-        setDrafts((d) => ({ ...d, [path]: createHistory(html) }));
+        // An explicit source is a new project or a fresh read after restore.
+        if (source || !drafts[path]) {
+          setLoadingPage(path);
+          const html = await from.readText(path);
+          if (request !== navigation.current) return false;
+          parsePage(html);
+          // Another editor operation can have loaded and edited this page
+          // while the request was pending. Keep that draft and its baseline.
+          setOriginals((o) => o[path] !== undefined ? o : { ...o, [path]: html });
+          setDrafts((d) => d[path] ? d : { ...d, [path]: createHistory(html) });
+        }
         setCurrent(path);
+        setSelected(section ?? 0);
+        setFocus(null);
         setError(null);
+        return true;
       } catch (e) {
-        setError("無法讀取頁面 " + path + "：" + e.message);
+        if (request === navigation.current) setError("無法讀取頁面 " + path + "：" + e.message);
+        return false;
       } finally {
-        setBusy(false);
+        if (request === navigation.current) setLoadingPage(null);
       }
     },
     [project, drafts],
   );
 
-  async function openSource(source, startPage, startSection = 0) {
+  async function openSource(source, startPage, startSection = 0, reviewIntake = false) {
+    navigation.current++;
+    setLoadingPage(null);
     setBusy(true);
     setError(null);
     try {
@@ -335,23 +353,20 @@ export function useProject(notify) {
       setAlbumsFile({ text: albumsText ?? serializeAlbums(emptyAlbums()), original: albumsText });
       setThemeState(themeFile);
       setSkin(skinState);
+      setCurrent(null);
       setDrafts({});
       setOriginals({});
       setStaged({});
       setSiteData(data);
       setNavFile(navState);
-      setProject({ source, pages });
+      setProject({ source, pages, reviewIntake });
       setAutosave({ status: "idle", at: null, error: null });
       if (source.kind === "directory")
         dbPut(STORES.projects, LAST, { handle: source.handle, name: source.name, at: Date.now() }).catch(() => {});
       const first = pages.includes(startPage) ? startPage : pages.includes("index.html") ? "index.html" : pages[0];
-      await openPage(first, source);
       // 編輯這一頁 (from the public site) arrives with the block that was on screen.
-      if (startSection > 0 && first === startPage) {
-        const count = await source.readText(first).then((html) => sectionElements(parsePage(html).doc).length, () => 0);
-        if (count) setSelected(Math.min(startSection, count - 1));
-      }
-      notify("已開啟「" + source.name + "」，共 " + pages.length + " 個頁面。");
+      if (!(await openPage(first, { source, section: first === startPage ? startSection : 0 }))) return;
+      if (!source.offline) notify("已開啟「" + source.name + "」，共 " + pages.length + " 個頁面。");
     } catch (e) {
       setError(e.message);
     } finally {
@@ -398,27 +413,30 @@ export function useProject(notify) {
       return null;
     }
   }
-  const openCloud = (site, startPage, startSection) => openSource(cloudSource(site), startPage, startSection);
+  const openCloud = (site, startPage, startSection, options) => openSource(cloudSource(site), startPage, startSection, options?.reviewIntake);
   const cloudSiteId = project?.source.kind === "cloud" ? project.source.site.id : null;
   const cloudSite = cloudSiteId ? cloud.me?.sites.find((x) => x.id === cloudSiteId) || project.source.site : null;
   // opts.message replaces the usual "已發布" notice (false: say nothing, the caller shows its own).
   async function publishCloud(commitId, opts = {}) {
-    if (!cloudSiteId) return false;
+    if (!cloudSiteId || (!commitId && !opts.undoId)) return false;
     setBusy(true);
     try {
       // An autosave still on its way must land first, or the version before it would go live.
       await saveQueue.current;
       const expected = opts.expected || { draft:cloudSite.draft, published:cloudSite.published };
-      const { site } = await cloudCalls.publish(cloudSiteId, commitId, expected);
+      const result = opts.undoId
+        ? await cloudCalls.undoPublication(cloudSiteId, opts.undoId, expected)
+        : await cloudCalls.publish(cloudSiteId, commitId, expected);
+      const { site } = result;
       publishedCache.current = {};
       setSyncTick((n) => n + 1);
       await refreshCloud();
       const backup = site.backup?.status === "error" ? "GitHub 備份失敗：" + site.backup.error : "";
       if (opts.message !== false) notify((opts.message || "已發布，網站幾秒內就會更新。") + backup);
       else if (backup) notify(backup);
-      return true;
+      return result;
     } catch (e) {
-      setError("發布失敗：" + e.message);
+      setError((opts.undoId ? "撤回發布失敗：" : "發布失敗：") + e.message);
       return false;
     } finally {
       setBusy(false);
@@ -514,6 +532,8 @@ export function useProject(notify) {
   }
   openGithubRef.current = (full) => openGithub(full);
   function closeProject() {
+    navigation.current++;
+    setLoadingPage(null);
     for (const p of cache.current.urls.keys()) invalidatePreviewCache(cache.current, p);
     setProject(null);
     setDrafts({});
@@ -557,14 +577,39 @@ export function useProject(notify) {
   const pair = project && current ? pairOf(current, project.pages) : null;
   const draftsRef = useRef(drafts);
   draftsRef.current = drafts;
+  // The teacher reviewed these exact pages. If an edit has overtaken the
+  // preview, don't apply a partial batch or throw away the newer content.
+  function applyAcademicUpdates(updates) {
+    const stale = (loaded) => updates.some(({ path, before }) => loaded[path] && loaded[path].present !== before);
+    if (!project?.source.writable || !updates.length || stale(draftsRef.current) ||
+        updates.some(({ path }) => !project.pages.includes(path))) return false;
+    const at = Date.now();
+    const unloaded = updates.filter(({ path }) => !draftsRef.current[path]);
+    if (unloaded.length) setOriginals((previous) => {
+      const next = { ...previous };
+      for (const { path, before } of unloaded) next[path] ??= before;
+      return next;
+    });
+    setDrafts((previous) => {
+      if (stale(previous)) return previous;
+      const next = { ...previous };
+      for (const { path, before, after } of updates) {
+        next[path] = historyReducer(previous[path] ?? createHistory(before), { type: "change", update: () => after, at });
+      }
+      return next;
+    });
+    return true;
+  }
   // Loads a page into drafts without switching to it. Resolves to its HTML.
   async function ensureLoaded(path) {
     const known = draftsRef.current[path];
     if (known) return known.present;
     try {
       const html = await project.source.readText(path);
+      const loaded = draftsRef.current[path];
+      if (loaded) return loaded.present;
       parsePage(html);
-      setOriginals((o) => ({ ...o, [path]: html }));
+      setOriginals((o) => o[path] !== undefined ? o : { ...o, [path]: html });
       setDrafts((d) => (d[path] ? d : { ...d, [path]: createHistory(html) }));
       return html;
     } catch (e) {
@@ -587,15 +632,21 @@ export function useProject(notify) {
   }
   // Typing in the preview. Returns true when the page changed, so the preview
   // knows it already shows this text and need not reload.
-  function inlineEdit(i, elementPath, changes) {
+  function inlineEdit({ session, end, cancel, index, elementPath, changes }) {
+    if (end) {
+      if (state?.inline?.session !== session) return false;
+      dispatch({ type: "inline-end", session, cancel });
+      return cancel;
+    }
     const html = state?.present;
     if (!html) return false;
-    const mutate = (doc) => {
-      const s = section(doc, i);
+    const apply = (value) => editHtml(value, (doc) => {
+      const s = section(doc, index);
       return s ? applyInlineText(s, elementPath, changes) : false;
-    };
-    if (editHtml(html, mutate) === html) return false;
-    edit(mutate, `inline:${current}:${i}:${elementPath.join(".")}`);
+    });
+    const next = apply(html);
+    if (next === html) return false;
+    dispatch({ type: "change", session, update: (value) => value === html ? next : apply(value), at: Date.now() });
     return true;
   }
   const api = {
@@ -746,7 +797,7 @@ export function useProject(notify) {
     const enPath = pairOf(zhPath, version?.paths || project.pages);
     if (!cloudSiteId || !enPath || isEn(zhPath)) return [];
     const read = version ? (path) => version.text.get(path) : ensureLoaded;
-    const base = version ? (path) => version.published ? cloudCalls.readAt(cloudSiteId, path, version.published) : null : publishedHtml;
+    const base = version?.base || publishedHtml;
     const [zhNow, enNow, zhBase, enBase] = await Promise.all([read(zhPath), read(enPath), base(zhPath), base(enPath)]);
     const dismissed = readDismissed();
     return outOfSync({ zhNow, zhBase, enNow, enBase })
@@ -1349,15 +1400,26 @@ export function useProject(notify) {
   // pages; those also get the 中英不同步 and outside-link checks.
   // withDesign: false skips the 設計規範 checks (the getting-started list,
   // which re-runs on every edit, does not need them).
-  async function prepublishCheck(changed = [], { withDesign = true, expected } = {}) {
+  async function inspectSite(changed = [], { withDesign = true, expected } = {}) {
     const source = expected ? await releaseSource(cloudSiteId, expected.draft) : project?.source;
-    if (!source) return [];
+    if (!source) return { checks: [], academics: [], changed };
     const paths = expected ? await source.listPages() : project.pages;
     const pages = await Promise.all(paths.map(async (path) => ({
       path,
       html: expected ? await source.readText(path) : draftsRef.current[path]?.present ?? (await source.readText(path).catch(() => "")),
     })));
-    const version = expected && { paths, published: expected.published, text: new Map(pages.map((p) => [p.path, p.html])) };
+    // The sync check and the approval card must compare the same saved
+    // versions. Share each immutable read without touching editor write hashes.
+    const published = new Map();
+    const version = expected && {
+      paths,
+      text: new Map(pages.map((p) => [p.path, p.html])),
+      base(path) {
+        if (!expected.published) return null;
+        if (!published.has(path)) published.set(path, cloudCalls.readAt(cloudSiteId, path, expected.published));
+        return published.get(path);
+      },
+    };
     let files = null;
     let listed = [];
     if (source.listFiles) {
@@ -1410,7 +1472,20 @@ export function useProject(notify) {
     const siteFields = expected
       ? files?.has(SITE_DATA) ? readSiteFields(await source.readText(SITE_DATA)).fields : null
       : siteData?.fields || null;
-    return checkSite({ pages, files, siteFields, extra, design });
+    const checks = checkSite({ pages, files, siteFields, extra, design });
+    const revisions = version ? await Promise.all(changed.filter(isPagePath).map(async (path) => ({
+      path, before: await version.base(path), after: version.text.get(path) ?? null,
+    }))) : [];
+    return { checks, academics: revisions.length ? academicRelease(revisions) : [], changed };
+  }
+
+  async function prepublishCheck(changed, options) {
+    return (await inspectSite(changed, options)).checks;
+  }
+
+  function reviewRelease({ files = [], expected }) {
+    const changed = [...new Set(files.map((f) => Array.isArray(f) ? f[0] : f.path || f))];
+    return inspectSite(changed, { expected });
   }
 
   // What the 設計規範 checks read besides the pages: the site's CSS (unsaved
@@ -1893,7 +1968,9 @@ export function useProject(notify) {
           ? `已保存 ${what}（版本 ${String(commit || "").slice(0, 7)}）。按「發布」後網站才會更新。`
           : kind === "github"
             ? `已提交 ${what} 到 GitHub（commit ${String(commit || "").slice(0, 7)}），網站一兩分鐘後更新。`
-            : `已寫回 ${what}。請用 git 檢視變更後再提交。`,
+            : project.source.offline
+              ? `已將 ${what} 保存到本分頁的草稿。按「模擬發布」後可在「看網站」檢查結果。`
+              : `已寫回 ${what}。請用 git 檢視變更後再提交。`,
       );
       if (kind === "cloud") refreshCloud();
       return true;
@@ -1967,6 +2044,7 @@ export function useProject(notify) {
     setMirror,
     ensurePair,
     ensureLoaded,
+    applyAcademicUpdates,
     // A change to any page, loaded or not yet (the 新增論文 form edits two pages at once).
     editPage: (page, mutate) => edit(mutate, undefined, page),
     // Puts a loaded page back to an earlier HTML (還原這次修改); it can be undone like any edit.
@@ -1978,6 +2056,7 @@ export function useProject(notify) {
     siteData,
     siteDirty,
     prepublishCheck,
+    reviewRelease,
     news,
     setNewsItems,
     importSheetNews,
@@ -2032,6 +2111,8 @@ export function useProject(notify) {
     addToLibrary,
     anyDirty,
     busy,
+    loadingPage,
+    canNavigate: !working,
     error,
     setError,
     remembered,

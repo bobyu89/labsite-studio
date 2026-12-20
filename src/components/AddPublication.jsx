@@ -6,11 +6,11 @@ import { Button } from "@radix-ui/themes";
 import { Plus, MagnifyingGlass } from "@phosphor-icons/react";
 import { Modal, Field } from "./ui";
 import { parsePage, sectionElements, pairOf } from "../site/page.js";
-import { publicationLists, addCitation, addFieldsItem, guessJournal, matchingList, previewCitation } from "../site/quickAdd.js";
+import { PUBLICATION_PAGE, publicationLists, addCitation, addFieldsItem, guessJournal, matchingList, previewCitation } from "../site/quickAdd.js";
 import { formatReference, fieldValuesFor } from "../site/cite.js";
 
 // Pages that may hold publication lists, by file name.
-export const PUBLICATION_PAGE = /(^|\/)(publications?|conferences?|papers?|pubs)\.html?$/i;
+export { PUBLICATION_PAGE };
 export const publicationPages = (pages) => pages.filter((x) => !x.startsWith("en/") && PUBLICATION_PAGE.test(x));
 
 // Every publication list on the site, found when a dialog opens:

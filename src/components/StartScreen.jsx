@@ -26,7 +26,7 @@ function setSkipped(on) {
 const FULL_KEY = "labsite.start.full";
 const OPENS_KEY = "labsite.start.opens";
 // "platform" (從研究平台同步) exists only for a site linked to the research platform.
-export const CORE_TILES = ["platform", "import", "home", "news", "photos", "pub", "members"];
+export const CORE_TILES = ["platform", "import", "academic", "home", "news", "photos", "pub", "members"];
 // When a site has no news, papers … the rest of the six come from these.
 const FILL_TILES = ["health", "site", "ai", "autofix"];
 const store = {

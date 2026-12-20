@@ -96,6 +96,8 @@ export function cloudApi(fetchImpl = (...a) => fetch(...a)) {
     importSite: (body) => call("POST", "/sites", body),
     wizardPlan: (answers) => call("POST", "/wizard/plan", answers),
     wizardThemes: (description) => call("POST", "/wizard/themes", { description }),
+    intakeStatus: (id) => call("GET", site(id) + "/intake-review"),
+    confirmIntake: (id, body) => call("PUT", site(id) + "/intake-review", body),
     formInbox: (id) => call("GET", site(id) + "/form"),
     saveForm: (id, body) => call("PUT", site(id) + "/form", body),
     markFormEntry: (id, eid, read) => call("PUT", site(id) + "/form/entries/" + eid, { read }),
@@ -155,6 +157,7 @@ export function cloudApi(fetchImpl = (...a) => fetch(...a)) {
       return this.readAt(id, path, "published");
     },
     publish: (id, commit, expected) => call("POST", site(id) + "/publish", { commit, expected }),
+    undoPublication: (id, undoId, expected) => call("POST", site(id) + "/publish/undo", { undoId, expected }),
     schedulePublish: (id, at, expected) => call("PUT", site(id) + "/schedule", { at, expected }),
     cancelSchedule: (id, schedule) => call("DELETE", site(id) + "/schedule", { schedule }),
     restore: (id, commit, expected) => call("POST", site(id) + "/restore", { commit, expected }),

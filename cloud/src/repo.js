@@ -252,7 +252,7 @@ export function requireVersion(site, expected) {
 
 // Update review/scheduling state and write its event together. Never acknowledge a stale pointer,
 // a replaced request or a withdrawn role. The value guard is optional for a brand new request.
-export async function saveReleaseSetting(env, site, { key, value, previous, actor, kind, detail, editor = true, now = Date.now() }) {
+export async function saveReleaseSetting(env, site, { key, value, previous, actor, kind, detail, editor = true, now = Date.now(), eventCommit = site.draft_commit }) {
   const guard = ["s.id = ?", "s.draft_commit IS ?", "s.published_commit IS ?"];
   const args = [site.id, site.draft_commit, site.published_commit];
   if (previous !== undefined) {
@@ -271,7 +271,7 @@ export async function saveReleaseSetting(env, site, { key, value, previous, acto
       .bind(key, JSON.stringify(value), now, actor, ...args);
   const [updated] = await env.DB.batch([write,
     env.DB.prepare("INSERT INTO events (site_id,kind,commit_id,actor,detail,created_at) SELECT ?,?,?,?,?,? WHERE changes()=1")
-      .bind(site.id, kind, site.draft_commit, actor, detail ?? null, now),
+      .bind(site.id, kind, eventCommit, actor, detail ?? null, now),
   ]);
   if (updated.meta.changes !== 1) throw newerVersion();
 }
@@ -325,7 +325,22 @@ export async function restoreCommit(env, siteId, commitId, { author, now, expect
   return result;
 }
 
-export async function publish(env, siteId, commitId, { actor, now, expected, schedule, clearRequests = false, editor }) {
+// Only the immediately preceding public tree is eligible. The client cannot
+// specify a target commit or use someone else's confirmation. The same value
+// is compared in the final write so a replacement or reuse cannot win a race.
+export async function undoPublication(env, site, { editor, undoId, expected }) {
+  requireVersion(site, expected);
+  const key = "publish-undo:" + site.id;
+  const raw = (await getSettings(env, [key]))[key];
+  const receipt = JSON.parse(raw || "null");
+  if (!undoId || receipt?.id !== undoId || receipt.by !== editor || !receipt.previous ||
+      receipt.current !== site.published_commit || receipt.current !== site.draft_commit) {
+    throw new RepoError(409, "無法撤回這次發布。請重新整理後核對最新版本。");
+  }
+  return publish(env, site.id, receipt.previous, { actor: editor, editor, expected, consumeUndo: raw });
+}
+
+export async function publish(env, siteId, commitId, { actor, now, expected, schedule, clearRequests = false, editor, offerUndo, consumeUndo }) {
   const site = await getSite(env, siteId);
   if (!site) throw new RepoError(404, "找不到這個網站。");
   const id = commitId || site.draft_commit;
@@ -343,6 +358,11 @@ export async function publish(env, siteId, commitId, { actor, now, expected, sch
   const guard = ["id = ?", "draft_commit IS ?", "published_commit IS ?", "EXISTS (SELECT 1 FROM commits c WHERE c.site_id = sites.id AND c.id = ?)"];
   guard.push("(SELECT value FROM settings WHERE key=?) IS ?");
   const args = [id, siteId, site.draft_commit, site.published_commit, id, privacyKey,privacy];
+  const undoKey = "publish-undo:" + siteId;
+  if (consumeUndo) {
+    guard.push("EXISTS (SELECT 1 FROM settings WHERE key = ? AND value = ?)");
+    args.push(undoKey, consumeUndo);
+  }
   if (schedule !== undefined) {
     guard.push("EXISTS (SELECT 1 FROM settings WHERE key = ? AND value = ?)");
     args.push("schedule:" + siteId, schedule);
@@ -353,11 +373,22 @@ export async function publish(env, siteId, commitId, { actor, now, expected, sch
   }
   const batch = [
     env.DB.prepare("UPDATE sites SET published_commit = ? WHERE " + guard.join(" AND ")).bind(...args),
-    env.DB.prepare("INSERT INTO events(site_id,kind,commit_id,actor,created_at) SELECT ?, 'publish', ?, ?, ? WHERE changes() = 1")
-      .bind(siteId, id, actor, now ?? Date.now()),
+    env.DB.prepare("INSERT INTO events(site_id,kind,commit_id,actor,created_at,detail) SELECT ?, 'publish', ?, ?, ?, ? WHERE changes() = 1")
+      .bind(siteId, id, actor, now ?? Date.now(), consumeUndo ? "回到上一個公開版本" : null),
   ];
-  if (clearRequests) batch.push(env.DB.prepare("DELETE FROM settings WHERE key IN (?,?) AND changes() = 1")
-    .bind("schedule:" + siteId,"review:" + siteId));
+  // Put or invalidate the one-use receipt in the same transaction as the
+  // publish event. The final DELETE may affect zero rows, so keep it last.
+  if (offerUndo) {
+    const receipt = { id: offerUndo, by: actor, previous: site.published_commit, current: id };
+    batch.push(env.DB.prepare(`INSERT INTO settings(key,value,updated_at,updated_by)
+      SELECT ?,?,?,? WHERE changes() = 1
+      ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at,updated_by=excluded.updated_by`)
+      .bind(undoKey, JSON.stringify(receipt), now ?? Date.now(), actor));
+  }
+  const clear = clearRequests ? ["schedule:" + siteId, "review:" + siteId] : [];
+  if (!offerUndo) clear.push(undoKey);
+  if (clear.length) batch.push(env.DB.prepare("DELETE FROM settings WHERE changes() = 1 AND key IN (" + clear.map(() => "?").join(",") + ")")
+    .bind(...clear));
   const [updated] = await env.DB.batch(batch);
   if (updated.meta.changes !== 1) throw newerVersion();
   return getSite(env, siteId);

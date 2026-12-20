@@ -949,3 +949,34 @@ test("an entry added on just one language never claims the handwritten card in t
   assert.equal(retired.texts["members.html"],undefined);
   assert.doesNotMatch(retired.texts["en/members.html"],/Example Student/);
 });
+
+test("undoing a publication cannot bring back a person or paper that is no longer public", async () => {
+  const { reconciliation } = await import("../cloud/src/platform-privacy.js");
+  const { env, site, call } = await world({ data: completeData() });
+  const path = "/api/sites/" + site.id;
+  const teacher = "sung@lab.tw";
+  await call("PUT", "/api/admin/platform/sites/" + site.id, { email: teacher });
+  await syncAllPlatform(env, T0 + HOUR);
+  const populated = await getSite(env, site.id);
+  assert.match(await readAt(env, site, "members.html"), /林新生/);
+  // The teacher first returns to the original, empty site and publishes it.
+  const restored = await call("POST", path + "/restore", {
+    commit: site.published_commit, expected: expectedVersion(populated),
+  }, teacher);
+  assert.equal(restored.status, 200);
+  const approved = await call("POST", path + "/publish", {
+    expected: expectedVersion(await getSite(env, site.id)),
+  }, teacher);
+  assert.equal(approved.status, 200);
+  assert.ok(approved.json.undoId);
+  const expected = expectedVersion(await getSite(env, site.id));
+  // Consent changes before the teacher clicks undo. Both pointers are still
+  // current. The older tree itself must fail the Worker privacy check.
+  await reconciliation(env, site.id, cleanSiteData(completeData({ members: [], publications: [] })), true, T0 + 2 * HOUR);
+  const result = await call("POST", path + "/publish/undo", { undoId: approved.json.undoId, expected }, teacher);
+  assert.equal(result.status, 409);
+  assert.match(result.json.error, /已停止公開/);
+  assert.deepEqual(expectedVersion(await getSite(env, site.id)), expected);
+  assert.doesNotMatch(await readAt(env, site, "members.html"), /林新生/);
+  assert.doesNotMatch(await readAt(env, site, "publications.html"), /jan\.99999|數位素養/);
+});

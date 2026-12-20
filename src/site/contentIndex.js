@@ -38,14 +38,17 @@ export function paperIndex(pages, allPages) {
   const zhPages = pages.map((x) => x.path).filter((x) => !x.startsWith("en/"));
   const papers = new Map();
   const add = (lang, group, item, posKey) => {
-    const doi = doiIn(item.text);
-    const meta = { title: titleIn(item.text), year: item.year, journal: guessJournal(item.text), doi };
-    let key = keyOf(meta);
-    if (lang === "en" && !papers.has(key) && posKey && papers.has(posKey)) key = posKey;
+    const fields = item.fields;
+    const doi = doiIn(fields ? fields.url : item.text);
+    const meta = { title: fields?.title || titleIn(item.text), year: item.year, journal: fields?.venue || guessJournal(item.text), doi };
+    let key = fields?.key ? "id:" + fields.key : keyOf(meta);
+    if (lang === "en" && !fields?.key && !papers.has(key) && posKey && papers.has(posKey)) key = posKey;
     if (!papers.has(key)) papers.set(key, { key, ...meta, zh: [], en: [], flags: [] });
     const paper = papers.get(key);
-    if (lang === "zh" || !paper.doi) Object.assign(paper, Object.fromEntries(Object.entries(meta).filter(([, v]) => v)));
+    if (lang === "zh" || !paper.zh.length) Object.assign(paper, Object.fromEntries(Object.entries(meta).filter(([, v]) => v)));
+    if (!paper.doi && doi) paper.doi = doi;
     paper[lang].push({ page: group.page, heading: group.heading, section: group.section, path: group.path, shape: group.shape, bold: group.bold, index: item.index, text: item.text });
+    return key;
   };
   const pairs = {};
   for (const zh of zhPages) {
@@ -53,8 +56,8 @@ export function paperIndex(pages, allPages) {
     const positions = new Map(); // "section|path|index" → key
     for (const g of zhGroups)
       for (const it of g.items) {
-        add("zh", g, it);
-        positions.set([g.section, g.path.join("."), it.index].join("|"), keyOf({ doi: doiIn(it.text), title: titleIn(it.text) }));
+        const key = add("zh", g, it);
+        if (!it.fields?.key) positions.set([g.section, g.path.join("."), it.index].join("|"), key);
       }
     const en = pairOf(zh, allPages || pages.map((x) => x.path));
     if (en && byPath.has(en)) {

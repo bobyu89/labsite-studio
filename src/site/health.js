@@ -41,6 +41,8 @@ export function healthFindings(signals, now = Date.now()) {
     if (s.people.noEnglish) add("people-english", 35, `英文頁少了 ${s.people.noEnglish} 位成員`, "中文頁的成員比英文頁多，新加入的人可能還沒放到英文頁。", "members");
   }
   const check = (kind) => (s.checks || []).find((c) => c.kind === kind)?.total || 0;
+  if (check("admissions")) add("admissions", 85, "請核對招生資訊", "不同位置的說明可能不一致，或截止日期已過。", "admissions");
+  if (check("papers")) add("paper-pairs", 70, "請核對中英文論文", "同一篇論文的共用資料或對照關係已改變。", "paper-pairs");
   if (check("sample")) add("sample", 90, `還有 ${check("sample")} 處範本的範例文字`, "標著「（範例）」的內容會讓網站看起來還沒完成。", "start");
   if (check("placeholder")) add("placeholder", 75, `還有 ${check("placeholder")} 張範例照片`, "換成研究室真的照片。", "start");
   if (check("broken") || check("empty")) add("links", 60, `${check("broken") + check("empty")} 個連結點了沒反應`, "連到不存在的頁面，或還沒填網址。", "publish");

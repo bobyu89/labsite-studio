@@ -32,6 +32,7 @@ import { applyPatches } from "./patches.js";
 import { lookupReference, lookupOrcid, searchByTitle } from "./lookup.js";
 import { parseOrcid } from "../../src/site/bibImport.js";
 import { checkLinks } from "./links.js";
+import { intakeStatus, confirmIntake } from "./intake-review.js";
 import { requireVersion, saveReleaseSetting, expectedVersion } from "./repo.js";
 import { setSchedule, cancelSchedule, runSchedules } from "./schedule.js";
 import { templateFiles, personalize, applySkin } from "./templates.js";
@@ -68,6 +69,7 @@ import {
   commitChanges,
   restoreCommit,
   publish,
+  undoPublication,
   history,
   createSite,
   addMember,
@@ -740,10 +742,22 @@ export function createApp({ fetchImpl = (...a) => fetch(...a) } = {}) {
     requireVersion(site, body?.expected);
     if (body.commit != null && body.commit !== site.draft_commit) throw new RepoError(409, "這不是剛才確認的草稿。請重新確認要發布的內容。");
     const editor = c.get("user").email;
-    await publish(c.env, site.id, body.commit, { actor: editor, editor, expected: expectedVersion(site), clearRequests:true });
+    const undoId = site.published_commit && site.published_commit !== site.draft_commit ? crypto.randomUUID() : null;
+    await publish(c.env, site.id, body.commit, { actor: editor, editor, expected: expectedVersion(site), clearRequests: true, offerUndo: undoId });
     const inline = later(c, backupToGitHub(c.env, site.id, fetchImpl));
     if (inline) await inline;
-    return c.json({ site: siteView(c.env, await getSite(c.env, site.id)) });
+    return c.json({ site: siteView(c.env, await getSite(c.env, site.id)), undoId });
+  });
+
+  app.post("/api/sites/:id/publish/undo", async (c) => {
+    if (c.get("role") !== "editor") throw new RepoError(403, "只有老師可以撤回發布。");
+    const body = await c.req.json().catch(() => null);
+    if (typeof body?.undoId !== "string" || !body.undoId || "commit" in body)
+      throw new RepoError(400, "請從剛才的發布結果回到上一版。");
+    const site = await undoPublication(c.env, c.get("site"), {
+      editor: c.get("user").email, undoId: body.undoId, expected: body.expected,
+    });
+    return c.json({ site: siteView(c.env, site) });
   });
 
   app.post("/api/sites/:id/restore", async (c) => {
@@ -1090,6 +1104,16 @@ export function createApp({ fetchImpl = (...a) => fetch(...a) } = {}) {
     if (c.get("role") !== "editor") throw new RepoError(403, "只有老師可以看報名資料和訪客的問題。");
     await next();
   };
+  app.get("/api/sites/:id/intake-review", async (c) => {
+    const showForm = c.get("role") === "editor" && hasFeature(await planFor(c), "forms");
+    return c.json(await intakeStatus(c.env, c.get("site"), { showForm }));
+  });
+  app.put("/api/sites/:id/intake-review", async (c) => {
+    if (c.get("role") !== "editor") throw new RepoError(403, "只有老師可以登記招生核對紀錄。");
+    const body = await c.req.json().catch(() => null);
+    const review = await confirmIntake(c.env, c.get("site"), c.get("user").email, body);
+    return c.json({ review });
+  });
   app.get("/api/sites/:id/form", teachersOnly, async (c) => {
     const id = c.get("site").id;
     return c.json({ settings: (await visitorSettings(c.env, id)).form, entries: await formEntries(c.env, id) });

@@ -94,7 +94,7 @@ function ImageField({ f, k, cls, index, setFocus, setAttr, replaceImage, openLib
           </Button>
         )}
       </div>
-      {writable && <span className="small-note">也可以把照片直接拖到這裡，或拖到右邊預覽的圖片上。手機照片（含 iPhone）會自動縮小。</span>}
+      {writable && <span className="small-note">也可以把照片拖到這裡或預覽中的圖片上。手機照片（含 iPhone）會自動縮小。</span>}
     </div>
   );
 }
@@ -129,6 +129,39 @@ function EmbedField({ f, k, cls, index, setFocus, setAttr, writable }) {
   );
 }
 
+// Keep native input state while typing. The page model normalizes whitespace,
+// omits empty text nodes and may change a long title into a textarea. None
+// of those changes should remove the focused field mid-word or mid-IME.
+function InspectorText({ field, onChange }) {
+  const [draft, setDraft] = useState(null);
+  const composing = useRef(false);
+  const input = (raw) => {
+    setDraft((prev) => ({ text: raw, area: prev?.area ?? field.long }));
+    const value = raw.trim();
+    if (!composing.current && value && value !== field.value) onChange(value);
+  };
+  return (
+    <Field
+      label={field.label}
+      value={draft?.text ?? field.value}
+      area={draft?.area ?? field.long}
+      rows={3}
+      onChange={input}
+      onCompositionStart={() => { composing.current = true; }}
+      onCompositionEnd={(e) => {
+        composing.current = false;
+        input(e.currentTarget.value);
+      }}
+      onBlur={(e) => {
+        const value = e.currentTarget.value.trim();
+        if (draft && (!value || composing.current) && value !== field.value) onChange(value);
+        composing.current = false;
+        setDraft(null);
+      }}
+    />
+  );
+}
+
 function Fields({ fields, index, focus, setFocus, setText, setAttr, setFx, replaceImage, openLibrary, writable, busy, describe, lang }) {
   if (!fields.length) return null;
   return (
@@ -139,7 +172,7 @@ function Fields({ fields, index, focus, setFocus, setText, setAttr, setFx, repla
         if (f.kind === "text")
           return (
             <div className={cls} data-el={k} data-rich={f.rich ? "" : undefined} key={n} onFocusCapture={() => setFocus(k)}>
-              <Field label={f.label} value={f.value} area={f.long} rows={f.long ? 3 : undefined} onChange={(v) => setText(index, f.path, v)} />
+              <InspectorText field={f} onChange={(v) => setText(index, f.path, v)} />
               {f.rich && <span className="small-note">用【】框起來的字會顯示成強調色，例如：讓【智慧醫療】走進現場。</span>}
             </div>
           );

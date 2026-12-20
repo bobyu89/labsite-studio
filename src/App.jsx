@@ -77,11 +77,11 @@ export default function App() {
   const [device, setDeviceState] = useState(() => {
     try {
       const saved = localStorage.getItem("labsite.device");
-      if (["both", "desktop", "mobile"].includes(saved)) return saved;
+      if (["both", "auto", "desktop", "mobile"].includes(saved)) return saved;
     } catch {
       /* storage blocked: use the default */
     }
-    return typeof window !== "undefined" && window.innerWidth >= 1500 ? "both" : "desktop";
+    return typeof window !== "undefined" && window.innerWidth >= 1500 ? "both" : "auto";
   });
   const setDevice = (value) => {
     setDeviceState(value);

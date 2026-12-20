@@ -3,6 +3,7 @@ export function pageLabel(path) {
   const file = path.split("/").pop().replace(/\.html$/, "");
   const names = {
     index: "首頁",
+    contact: "加入與聯絡",
     pi: "主持人",
     research: "研究主題",
     projects: "研究計畫",

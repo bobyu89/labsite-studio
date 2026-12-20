@@ -736,6 +736,7 @@ export function setAttribute(section, path, name, value) {
     return true;
   }
   el.setAttribute(name, value);
+  if (name === "href" && value && el.matches("a.pub__link")) el.removeAttribute("hidden");
   return true;
 }
 
@@ -888,6 +889,7 @@ export function addItem(section, containerPath, afterIndex = -1) {
   const template = items[afterIndex >= 0 && afterIndex < items.length ? afterIndex : items.length - 1];
   const numbered = isNumberedList(container);
   const copy = template.cloneNode(true);
+  copy.removeAttribute("data-ls-paper");
   copy.removeAttribute("id");
   copy.querySelectorAll("[id]").forEach((n) => n.removeAttribute("id"));
   template.after(section.ownerDocument.createTextNode(gapBefore(template)), copy);
@@ -903,6 +905,7 @@ export function addItemAtTop(section, containerPath, fill) {
   if (!first) return false;
   const numbered = isNumberedList(container);
   const copy = first.cloneNode(true);
+  copy.removeAttribute("data-ls-paper");
   copy.removeAttribute("id");
   copy.querySelectorAll("[id]").forEach((n) => n.removeAttribute("id"));
   if (fill && fill(copy) === false) return false;

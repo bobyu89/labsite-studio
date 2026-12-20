@@ -28,7 +28,7 @@ export default function TextSizePanel({ p, writable }) {
           </button>
         ))}
       </div>
-      <p className="small-note">整個網站的標題與內文一起放大或縮小，版面不變。右邊預覽會立刻更新。</p>
+      <p className="small-note">整個網站的標題與內文一起放大或縮小，版面不變。預覽會立刻更新。</p>
       {!p.theme && (
         <Button onClick={p.saveTheme} disabled={!t.dirty || p.busy || !writable}>
           <FloppyDisk size={16} /> 保存文字大小

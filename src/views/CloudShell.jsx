@@ -5,6 +5,8 @@ import { Button, Badge, AlertDialog } from "@radix-ui/themes";
 import {
   Stack,
   CheckCircle,
+  CalendarCheck,
+  CaretRight,
   X,
   WarningCircle,
   ArrowSquareOut,
@@ -23,6 +25,7 @@ import {
 } from "@phosphor-icons/react";
 import { Field } from "../components/ui";
 import Project from "./Project";
+import { useIntakeReview } from "../hooks/useIntakeReview";
 import UiSize from "../components/UiSize";
 import DeviceLogin from "../components/DeviceLogin";
 import SiteStats from "../components/SiteStats";
@@ -249,6 +252,35 @@ function Members({ p, site }) {
   );
 }
 
+// Skip cards the user never sees, including the home screen briefly mounted
+// before a single-site teacher goes straight into the editor.
+function SiteIntake({ p, site }) {
+  const marker = React.useRef(null);
+  const [visible, setVisible] = useState(false);
+  useEffect(() => {
+    if (p.busy || visible) return;
+    if (!window.IntersectionObserver) { setVisible(true); return; }
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting) { setVisible(true); observer.disconnect(); }
+    });
+    observer.observe(marker.current);
+    return () => observer.disconnect();
+  }, [p.busy, visible]);
+  const tracker = useIntakeReview(p.cloudCalls, visible ? site : null);
+  const next = tracker?.data?.review?.nextDate;
+  const text = tracker?.error ? "暫時無法核對公開版招生資訊" : tracker?.notice?.text || (next && "下次核對招生資訊 " + next);
+  const action = tracker?.error ? "重試" : "核對招生狀態";
+  return <div ref={marker}>
+    {text && <button type="button" disabled={p.busy} className={"intake-action" + (tracker.notice || tracker.error ? " attention" : "")}
+      aria-label={action} aria-description={site.name + " · " + text}
+      onClick={tracker.error ? tracker.reload : () => p.openCloud(site, undefined, 0, { reviewIntake: true })}>
+      {tracker.error ? <WarningCircle size={22} /> : <CalendarCheck size={22} />}
+      <span>{text}</span>
+      <strong>{action}<CaretRight size={15} /></strong>
+    </button>}
+  </div>;
+}
+
 function SiteCard({ p, site, admin }) {
   const [manage, setManage] = useState(false);
   const [stats, setStats] = useState(false);
@@ -270,7 +302,7 @@ function SiteCard({ p, site, admin }) {
                     ? "已預約 " + new Intl.DateTimeFormat("zh-TW", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }).format(site.schedule.at) + " 發布"
                     : site.unpublished
                     ? "有修改尚未發布，訪客看到的還是舊的"
-                    : "網站是最新的"}
+                    : "已保存的修改都已發布"}
             {site.url && (
               <>
                 　・　
@@ -281,6 +313,7 @@ function SiteCard({ p, site, admin }) {
             )}
           </p>
           <PlanLine plan={site.plan} />
+          {site.published && <SiteIntake p={p} site={site} />}
           {site.inbox > 0 && <p className="site-health">有 {site.inbox} 筆新的報名／詢問，打開「修改」就能看。</p>}
           {site.platform?.pending > 0 && <p className="site-health">研究平台有 {site.platform.pending} 項更新待發布，打開「修改」看過後按「發布」。</p>}
           {site.papers > 0 && <p className="site-health">ORCID 有 {site.papers} 篇新論文還沒放上網站，打開「修改」就能加入。</p>}
@@ -595,7 +628,7 @@ function CloudHome({ p, onSetPassword, setConfirm }) {
   );
 }
 
-export default function CloudShell({ p, notice, setNotice, device, setDevice }) {
+export default function CloudShell({ p, notice, setNotice, device, setDevice, trial }) {
   const [confirm, setConfirm] = useState(null);
   const [passwordOpen, setPasswordOpen] = useState(false);
   const me = p.cloud.me;
@@ -605,9 +638,10 @@ export default function CloudShell({ p, notice, setNotice, device, setDevice }) 
       <header className="topbar cloud-topbar">
         <a
           className="brand"
-          href="/"
+          href={trial ? "#studio" : "/"}
           onClick={async (e) => {
             e.preventDefault();
+            if (trial) return trial.options();
             if (!p.project) return;
             // Cloud sites store what was typed first; only unsaved looks still need a decision.
             const auto = p.autosave;
@@ -629,6 +663,7 @@ export default function CloudShell({ p, notice, setNotice, device, setDevice }) 
             LabSite<span className="brand-studio">STUDIO</span>
           </span>
         </a>
+        {trial && <div className="cloud-user"><UiSize />{trial.header}</div>}
         {me && (
           <div className="cloud-user">
             <UiSize />
@@ -696,7 +731,7 @@ export default function CloudShell({ p, notice, setNotice, device, setDevice }) 
             </p>
           </div>
         ) : p.project ? (
-          <Project p={p} device={device} setDevice={setDevice} setConfirm={setConfirm} />
+          <Project p={p} device={device} setDevice={setDevice} setConfirm={setConfirm} trial={trial} />
         ) : (
           <CloudHome p={{ ...p, notify: setNotice }} onSetPassword={() => setPasswordOpen(true)} setConfirm={setConfirm} />
         )}

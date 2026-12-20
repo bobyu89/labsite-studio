@@ -2,7 +2,7 @@
 // or an evaluation (近五年著作目錄), as a Word file or plain text. Bold names
 // and italic journals are kept; numbering is redone.
 import { sectionElements, nodeAt, collectFields } from "./page.js";
-import { publicationLists, citationElement } from "./quickAdd.js";
+import { publicationLists, citationElement, publicationFields } from "./quickAdd.js";
 
 const collapse = (s) => String(s ?? "").replace(/\s+/g, " ").trim();
 const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -55,6 +55,14 @@ export function publicationEntries(page, html) {
     const container = nodeAt(section, list.path);
     const items = [];
     [...container.children].forEach((item, childIndex) => {
+      // A standalone year in a template row is data, not the list number.
+      // Don't infer it from another four-digit number in a title or DOI.
+      const fields = publicationFields(item);
+      if (fields) {
+        const text = [fields.authors, fields.year && "(" + fields.year + ")", fields.title, fields.venue, fields.url].filter(Boolean).join(" ");
+        if (text) items.push({ text, html: esc(text), year: /^\d{4}$/.test(fields.year) ? Number(fields.year) : null, index: childIndex, fields });
+        return;
+      }
       let ref;
       if (list.shape === "citation") ref = readItem(citationElement(item) || item);
       else {

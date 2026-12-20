@@ -12,7 +12,7 @@ export default function PreviewCanvas({ doc, device, setDevice }) {
         <div className="device-picker">
           <IconButton
             label="桌面尺寸"
-            aria-pressed={device === "desktop"}
+            aria-pressed={device !== "mobile"}
             onClick={() => setDevice("desktop")}
           >
             <Desktop size={19} />

@@ -1,7 +1,7 @@
 // Builds a self-contained preview document for a real site page: relative
 // stylesheets and scripts are inlined, images become blob URLs, decorative
 // animation scripts are skipped, and a tiny bridge reports clicks back.
-import { parsePage, sectionElements, pathOf, isPhotoSlot } from "./page.js";
+import { parsePage, serializePage, sectionElements, pathOf, nodeAt, isPhotoSlot } from "./page.js";
 import { resolveFrom } from "./source.js";
 import { previewCard } from "./embeds.js";
 
@@ -62,45 +62,83 @@ const BRIDGE = `
       if(!m.id)return;var el=document.querySelector('[data-ls="'+m.id+'"]');
       if(el){el.classList.add("ls-selected");if(m.scroll){var r=el.getBoundingClientRect();if(r.top<0||r.bottom>window.innerHeight)window.scrollTo(0,window.scrollY+r.top-Math.max(40,(window.innerHeight-r.height)/2));}}
     }
+    if(m.type==="text"&&e.source===parent){
+      var target=document.querySelector('[data-ls="'+m.id+'"][data-ls-text]');
+      var node=target&&target.firstChild;
+      if(target&&target.childNodes.length===1&&node.nodeType===3&&node.nodeValue===m.before&&!target.hasAttribute("data-ls-editing")){
+        node.nodeValue=m.after;
+        if(pins.length)drawPins();
+      }else post({type:"text-mismatch"});
+    }
     if(m.type==="scrollTo"){window.scrollTo(0,m.y||0)}
     if(m.type==="pins"){pins=m.pins||[];drawPins()}
   });
   if(window.__lsScroll){window.addEventListener("load",function(){window.scrollTo(0,window.__lsScroll)})}
   // Type straight into the page: pressing on a text ([data-ls-text]) makes it
   // editable in place. Every text node under it is reported as
-  // [path from the element, value when editing began, value now]; if the
+  // [path from the element, previous reported value, value now]. If the
   // browser merged or removed nodes (formatting was deleted), the edit is
   // reported as broken and the editor reloads the preview.
   if(window.__lsInline){
     document.documentElement.classList.add("ls-inline");
-    var editing=null,orig=null,timer=null;
+    var editing=null,orig=null,composing=false,simple=false,cancel=false,broken=false;
     var plain=(function(){var d=document.createElement("div");try{d.contentEditable="plaintext-only"}catch(x){return false}return d.contentEditable==="plaintext-only"})();
     var texts=function(el){var out=[];(function walk(n,path){for(var i=0;i<n.childNodes.length;i++){var c=n.childNodes[i];if(c.nodeType===3)out.push({node:c,path:path.concat(i),value:c.nodeValue});else if(c.nodeType===1&&!/^(SCRIPT|STYLE)$/.test(c.tagName))walk(c,path.concat(i))}})(el,[]);return out};
-    var report=function(){
-      if(!editing)return;var now=texts(editing),ok=now.length===orig.length;
+    var report=function(final){
+      if(!editing||broken||cancel)return;
+      // The browser may recreate the single text node after Select All or IME
+      // composition. Keep checking node identity where there is rich markup.
+      if(simple&&!editing.textContent.trim()){
+        if(final){broken=true;post({type:"inline-broken",empty:true})}
+        return;
+      }
+      var now=texts(editing),ok=now.length===orig.length;
+      if(simple&&ok&&editing.childNodes.length===1)orig[0].node=now[0].node;
       for(var i=0;ok&&i<now.length;i++)if(now[i].node!==orig[i].node)ok=false;
-      if(!ok){post({type:"inline-broken"});return}
-      post({type:"inline",id:editing.getAttribute("data-ls"),changes:orig.map(function(o){return[o.path,o.value,o.node.nodeValue]})});
+      if(!ok){broken=true;post({type:"inline-broken"});return}
+      // Report confirmed input immediately, before a click on Save or a
+      // page link. Blur and compositionend can repeat the same input.
+      var changes=orig.map(function(o){
+        var before=o.sent===undefined?o.value:o.sent;
+        o.sent=o.node.nodeValue;
+        return [o.path,before,o.sent];
+      });
+      if(changes.some(function(c){return c[1]!==c[2]}))
+        post({type:"inline",id:editing.getAttribute("data-ls"),changes:changes});
     };
-    var onInput=function(){clearTimeout(timer);timer=setTimeout(report,250)};
+    var onInput=function(e){if(!composing&&!e.isComposing)report(false)};
+    var onCompose=function(e){
+      composing=e.type==="compositionstart";
+      if(!composing)report(false);
+    };
     var onKey=function(e){
+      if(composing||e.isComposing||e.keyCode===229)return;
       if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();editing&&editing.blur()}
-      else if(e.key==="Escape"){e.preventDefault();orig.forEach(function(o){o.node.nodeValue=o.value});editing&&editing.blur()}
+      else if(e.key==="Escape"){
+        e.preventDefault();
+        cancel=true;
+        if(simple)editing.textContent=orig[0].value;
+        else orig.forEach(function(o){o.node.nodeValue=o.value});
+        editing&&editing.blur();
+      }
     };
     var onPaste=function(e){e.preventDefault();var t=(e.clipboardData||window.clipboardData).getData("text");document.execCommand("insertText",false,t.replace(/\\s+/g," "))};
     var onBefore=function(e){if(/^format|^insert(Paragraph|OrderedList|UnorderedList|HorizontalRule|Image|Link)/.test(e.inputType||""))e.preventDefault()};
     var finish=function(){
-      if(!editing)return;clearTimeout(timer);report();
+      if(!editing)return;report(true);
       var el=editing;editing=null;
       el.removeAttribute("contenteditable");el.removeAttribute("data-ls-editing");
       el.removeEventListener("input",onInput);el.removeEventListener("keydown",onKey);el.removeEventListener("blur",finish);
+      el.removeEventListener("compositionstart",onCompose);el.removeEventListener("compositionend",onCompose);
       el.removeEventListener("paste",onPaste);el.removeEventListener("beforeinput",onBefore);
-      post({type:"inline-end"});
+      if(!broken)post({type:"inline-end",cancel:cancel});
     };
     var start=function(el){
-      if(editing===el)return;finish();editing=el;orig=texts(el);
+      if(editing===el)return;finish();editing=el;orig=texts(el);composing=cancel=broken=false;
+      simple=orig.length===1&&orig[0].path.length===1&&el.childNodes.length===1;
       el.setAttribute("contenteditable",plain?"plaintext-only":"true");el.setAttribute("data-ls-editing","");
       el.addEventListener("input",onInput);el.addEventListener("keydown",onKey);el.addEventListener("blur",finish);
+      el.addEventListener("compositionstart",onCompose);el.addEventListener("compositionend",onCompose);
       el.addEventListener("paste",onPaste);el.addEventListener("beforeinput",onBefore);
     };
     document.addEventListener("pointerdown",function(e){
@@ -125,6 +163,25 @@ function isInlineText(el) {
   if (el.closest("[data-count], .stat__value, .ls-stat, .ls-progress-value, svg")) return false;
   return [...el.querySelectorAll("*")].every((c) => INLINE.has(c.tagName.toLowerCase()));
 }
+// A plain inspector change can update the existing document without
+// restarting scripts or losing the next click. Prove that replacing only
+// this text reproduces the complete draft, otherwise do a full rebuild.
+export function previewTextChange(before, after, index, focus) {
+  if (!before || !after || before === after || !Number.isInteger(index) || !/^\d+(?:\.\d+)*$/.test(focus)) return null;
+  const path = focus.split(".").map(Number);
+  const element = (page) => nodeAt(sectionElements(page.doc)[index], path);
+  const page = parsePage(before);
+  const from = element(page);
+  const to = element(parsePage(after));
+  // Some DOM parsers split character references such as &amp; into
+  // adjacent text nodes. No elements, comments or other markup may change.
+  const simple = (el) => el?.nodeType === 1 && [...el.childNodes].every((node) => node.nodeType === 3) && isInlineText(el);
+  if (!simple(from) || !simple(to) || from.textContent === to.textContent) return null;
+  const change = { id: "s" + index + "/" + focus, before: from.textContent, after: to.textContent };
+  from.textContent = change.after;
+  return serializePage(page) === after ? change : null;
+}
+
 // Stamps data-ls ids on sections and on every element that owns editable text.
 function stamp(doc) {
   sectionElements(doc).forEach((section, i) => {
@@ -193,9 +250,66 @@ export function previewImageUrl(source, cache, path) {
   return cache.urls.get(path);
 }
 
-export async function buildPreview({ html, pagePath, source, cache, scrollY = 0, playMotion = false, inline = false }) {
+// For a read-only comparison use the exact element from the edit plan. A
+// list index is relative to the list, not to all publications on the page.
+function markReview(doc, target) {
+  const container = Array.isArray(target.at) && target.at.length ? nodeAt(doc.body, target.at) : null;
+  const el = target.row == null ? container : container?.children?.[target.row];
+  if (!el || el.nodeType !== 1) throw new Error("無法定位這處變更，請返回核對原文。");
+  doc.querySelectorAll("[data-ls-review]").forEach((n) => n.removeAttribute("data-ls-review"));
+  el.setAttribute("data-ls-review", "");
+  // Don't contact third-party services, send forms or run redirects during
+  // comparison. Local CSS, scripts and images are inlined below.
+  doc.querySelectorAll('meta[http-equiv="refresh" i], base, iframe:not(.ls-embed > iframe)').forEach((n) => n.remove());
+}
+
+// Serialized like askForImages. It runs only inside the opaque preview frame.
+function reviewPosition() {
+  const prevent = (e) => {
+    if (e.type === "submit" || e.target.closest?.("a, button, input[type=submit]")) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    }
+  };
+  ["click", "auxclick", "submit"].forEach((type) => document.addEventListener(type, prevent, true));
+  const focus = () => {
+    const el = document.querySelector("[data-ls-review]");
+    const visible = !!el && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== "hidden";
+    if (visible) {
+      // Scroll only this document. scrollIntoView can also move the host
+      // dialog, pushing its back button off short phone screens.
+      const rect = el.getBoundingClientRect();
+      let inset = parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 0;
+      for (const bar of document.querySelectorAll('header, nav, [role="banner"], .site-header')) {
+        const style = getComputedStyle(bar);
+        const top = parseFloat(style.top);
+        if (Number.isFinite(top) && (style.position === "fixed" || style.position === "sticky")) {
+          inset = Math.max(inset, top + bar.getBoundingClientRect().height);
+        }
+      }
+      inset = Math.min(inset + 6, window.innerHeight * 0.7);
+      const gap = Math.max(0, (window.innerHeight - rect.height - inset) / 2);
+      window.scrollTo({ top: window.scrollY + rect.top - inset - gap, behavior: "instant" });
+    }
+    parent.postMessage({ source: "labsite", type: "review-position", visible }, "*");
+  };
+  let next;
+  const place = () => {
+    cancelAnimationFrame(next);
+    next = requestAnimationFrame(focus);
+  };
+  window.addEventListener("load", place);
+  window.addEventListener("resize", place);
+  window.addEventListener("message", (event) => {
+    if (event.source === parent && event.data?.source === "labsite-host" && event.data.type === "review-focus") focus();
+  });
+}
+
+export async function buildPreview({ html, pagePath, source, cache, scrollY = 0, playMotion = false, inline = false, reviewTarget = null }) {
   const { doc } = parsePage(html);
-  stamp(doc);
+  const isolated = reviewTarget || source.offline;
+  if (reviewTarget) markReview(doc, reviewTarget);
+  else if (!source.visitor) stamp(doc);
   // Video and map players cannot run in the sandboxed preview: show a card.
   for (const frame of [...doc.querySelectorAll(".ls-embed > iframe")]) {
     const holder = doc.createElement("div");
@@ -230,7 +344,8 @@ export async function buildPreview({ html, pagePath, source, cache, scrollY = 0,
         continue;
       }
       const style = doc.createElement("style");
-      style.textContent = css;
+      // Comparisons and the offline editor have no network access.
+      style.textContent = isolated ? css.replace(/@import\s+(?:url\(\s*["']?(?:https?:)?\/\/[^)\r\n]*\)|["'](?:https?:)?\/\/[^"'\r\n]*["'])[^;\r\n]*;/gi, "") : css;
       link.replaceWith(style);
     } else {
       const url = await blobUrl(path);
@@ -240,7 +355,10 @@ export async function buildPreview({ html, pagePath, source, cache, scrollY = 0,
   for (const script of [...doc.querySelectorAll("script[src]")]) {
     const src = script.getAttribute("src");
     const path = resolveFrom(pagePath, src);
-    if (!path) continue;
+    if (!path) {
+      if (isolated) script.remove();
+      continue;
+    }
     if (SKIP_SCRIPTS.test(path)) {
       script.remove();
       continue;
@@ -291,7 +409,17 @@ export async function buildPreview({ html, pagePath, source, cache, scrollY = 0,
   init.textContent =
     "window.__lsScroll=" + (playMotion ? 0 : Math.max(0, Math.floor(scrollY))) + ";" + (playMotion ? "window.__lsMotion=1;" : "") + (inline ? "window.__lsInline=1;" : "");
   doc.head.prepend(init);
-  doc.body.insertAdjacentHTML("beforeend", BRIDGE);
+  if (reviewTarget) {
+    const csp = doc.createElement("meta");
+    csp.setAttribute("http-equiv", "Content-Security-Policy");
+    csp.setAttribute("content", "default-src 'none'; img-src data:; font-src data:; script-src 'unsafe-inline'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'");
+    const locate = doc.createElement("script");
+    locate.textContent = "(" + reviewPosition.toString() + ")();";
+    const highlight = doc.createElement("style");
+    highlight.textContent = "html{scroll-behavior:auto!important}[data-ls-review]{outline:3px solid #008261!important;outline-offset:3px!important}";
+    doc.head.prepend(csp, locate);
+    doc.head.appendChild(highlight);
+  } else doc.body.insertAdjacentHTML("beforeend", BRIDGE);
   return {
     srcdoc: "<!DOCTYPE html>\n" + doc.documentElement.outerHTML,
     missing: [...new Set(missing)],

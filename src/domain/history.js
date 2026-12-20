@@ -7,9 +7,20 @@ export const createHistory = (draft) => ({
   group: null,
   at: 0,
 });
+// A preview edit lasts from focus to blur. Keep the original history by
+// reference so Escape restores a redo branch and an already-full undo stack.
+function finishInline(state) {
+  if (!state.inline) return state;
+  const { inline, ...finished } = state;
+  return finished;
+}
 export function historyReducer(state, action) {
   if (action.type === "reset") return createHistory(action.draft);
-  if (action.type === "boundary") return { ...state, group: null };
+  if (action.type === "inline-end") {
+    if (!state.inline || state.inline.session !== action.session) return state;
+    return action.cancel ? state.inline.start : finishInline(state);
+  }
+  if (action.type === "boundary") return { ...finishInline(state), group: null };
   if (action.type === "undo")
     return !state.past.length
       ? state
@@ -37,6 +48,21 @@ export function historyReducer(state, action) {
       ? action.update(base)
       : { ...base, ...action.update };
   if (deepEqual(next, state.present)) return state;
+  if (action.session) {
+    const inline = state.inline?.session === action.session
+      ? state.inline
+      : { session: action.session, start: finishInline(state) };
+    const { start } = inline;
+    if (deepEqual(next, start.present)) return start;
+    return {
+      present: next,
+      past: [...start.past, start.present].slice(-30),
+      future: [],
+      group: null,
+      at: action.at,
+      inline,
+    };
+  }
   const join =
     !!action.group &&
     action.group === state.group &&

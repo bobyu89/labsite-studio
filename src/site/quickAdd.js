@@ -14,6 +14,33 @@ const collapse = (s) => String(s || "").replace(/\s+/g, " ").trim();
 const INLINE = new Set(["strong", "b", "em", "i", "a", "span", "mark", "u", "sup", "sub"]);
 const NUMBER = /^\d+[.．、)]?$/;
 
+export const PUBLICATION_PAGE = /(^|\/)(publications?|conferences?|papers?|pubs)\.html?$/i;
+const names = ["year", "title", "authors", "venue", "link"];
+
+// Leave mixed markup, inline references and data-driven lists to their
+// original editors. Never replace author links, superscripts, etc. with text.
+export function publicationParts(item) {
+  if (!item?.matches("li.pub") || item.children.length !== names.length) return null;
+  const entries = names.map((key) => [key, item.querySelector(".pub__" + key)]);
+  if (new Set(entries.map(([, el]) => el)).size !== names.length ||
+    entries.some(([key, el]) => !el || el.parentElement !== item || [...el.childNodes].some((n) => n.nodeType !== 3) ||
+    !el.matches(key === "link" ? "a" : "p,span,time"))) return null;
+  return Object.fromEntries(entries);
+}
+
+export function publicationFields(item) {
+  const fields = publicationParts(item);
+  if (!fields) return null;
+  const { year, title, authors, venue, link } = fields;
+  const href = link.getAttribute("href") || "";
+  return {
+    key: item.getAttribute("data-ls-paper") || "",
+    year: collapse(year.textContent), title: collapse(title.textContent),
+    authors: collapse(authors.textContent), venue: collapse(venue.textContent),
+    url: href === "#" ? "" : href,
+  };
+}
+
 // The paragraph that carries a citation: mostly its own text, only inline children.
 export function citationElement(item) {
   let best = null;
@@ -229,6 +256,7 @@ export function addLinkToItem(section, containerPath, index, url, shape) {
     const a = item.querySelector("a");
     if (!a || (a.getAttribute("href") && a.getAttribute("href") !== "#")) return false;
     a.setAttribute("href", href);
+    if (a.matches(".pub__link")) a.removeAttribute("hidden");
     return true;
   }
   const cite = citationElement(item) || item;

@@ -4,6 +4,8 @@
 import { SITE_FIELDS, isSampleValue } from "./siteData.js";
 import { ANTI_PATTERNS } from "./design.js";
 import { designSite } from "./designCheck.js";
+import { admissionIndex } from "./admissions.js";
+import { academicPapers } from "./academicPapers.js";
 
 const SKIP = new Set(["script", "style", "noscript", "template", "svg"]);
 const SAMPLE_TEXT = /範例|\(sample\b[^)]*\)|lorem ipsum|Zhixing/i;
@@ -98,6 +100,8 @@ export function checkPage(page, html, files) {
 export const DESIGN_KINDS = ["AP-01", "AP-02", "AP-03", "AP-04", "AP-05", "AP-06", "AP-07", "AP-08", "AP-11", "AP-12", "AP-14", "AP-15", "AP-16", "AP-19", "AP-21", "AP-24", "AP-25", "AP-29"];
 
 export const CHECKS = [
+  { kind: "admissions", level: "warn", title: "請確認招生資訊", hint: "到「學術資料中心」核對各頁的招生狀態和截止日期，再一起更新。" },
+  { kind: "papers", level: "warn", title: "請確認中英文論文資料", hint: "到「學術資料中心」比對兩種語言的論文紀錄。" },
   { kind: "sample", level: "warn", title: "還有範本的範例文字", hint: "把「範例」的內容換成研究室自己的資料，或刪掉用不到的段落。" },
   { kind: "placeholder", level: "warn", title: "還在用範本的示意圖", hint: "點預覽裡的圖片，按「換一張照片」放上真的照片。" },
   { kind: "empty", level: "warn", title: "連結還沒設定網址", hint: "點這個連結，在左邊的「網址」欄填上要連去的地方；用不到就刪掉。" },
@@ -124,6 +128,17 @@ export const CHECKS = [
 // the 設計規範 checks; leave it out to skip them.
 export function checkSite({ pages, files = null, siteFields = null, extra = {}, design = null }) {
   const byKind = Object.fromEntries(CHECKS.map((c) => [c.kind, [...(extra[c.kind] || [])]]));
+  for (const [kind, issues] of [["admissions", admissionIndex(pages).issues], ["papers", academicPapers(pages, { includeCitations: false }).issues]]) {
+    for (const { path, reason } of issues) {
+      let item = byKind[kind].find((i) => i.page === path);
+      if (!item) {
+        item = { page: path, count: 0, examples: [] };
+        byKind[kind].push(item);
+      }
+      item.count++;
+      if (item.examples.length < 3) item.examples.push(reason);
+    }
+  }
   if (design) for (const [id, items] of Object.entries(designSite({ pages, styles: design.styles, files: design.sizes, members: design.members }))) if (byKind[id]) byKind[id].push(...items);
   for (const { path, html } of pages) {
     if (!html) continue;

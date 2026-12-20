@@ -23,8 +23,8 @@ export function startSteps(checks, { published, unpublished }) {
   ];
 }
 
-export default function GettingStarted({ p, onGo }) {
-  const siteId = p.cloudSite?.id;
+export default function GettingStarted({ p, onGo, site = p.cloudSite }) {
+  const siteId = site?.id;
   const key = "labsite.start.hidden." + siteId;
   const [hidden, setHidden] = useState(() => {
     try {
@@ -40,7 +40,7 @@ export default function GettingStarted({ p, onGo }) {
     let alive = true;
     const t = setTimeout(() => {
       p.prepublishCheck([], { withDesign: false })
-        .then((checks) => alive && setSteps(startSteps(checks || [], { published: p.cloudSite?.published, unpublished: p.cloudSite?.unpublished })))
+        .then((checks) => alive && setSteps(startSteps(checks || [], { published: site?.published, unpublished: site?.unpublished })))
         .catch(() => {});
     }, 800);
     return () => {
@@ -48,7 +48,7 @@ export default function GettingStarted({ p, onGo }) {
       clearTimeout(t);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hidden, siteId, version, p.cloudSite?.published, p.cloudSite?.unpublished]);
+  }, [hidden, siteId, version, site?.published, site?.unpublished]);
 
   // Only for sites that still look like the template.
   if (hidden || !steps || steps.slice(0, 5).every((s) => s.done)) return null;

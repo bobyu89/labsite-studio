@@ -11,7 +11,7 @@ import {
   QrCode,
   ArrowSquareOut,
   Question,
-  Eye,
+  DotsThree,
   CaretLeft,
   House,
   Newspaper,
@@ -42,6 +42,7 @@ import ProjectOpen from "../components/ProjectOpen";
 import SectionList from "../components/SectionList";
 import FieldInspector from "../components/FieldInspector";
 import SitePreview from "../components/SitePreview";
+import StudioNav, { showStudioPane } from "../components/StudioNav";
 import SiteDataPanel from "../components/SiteDataPanel";
 import PairPanel from "../components/PairPanel";
 import CloudHistory from "../components/CloudHistory";
@@ -58,6 +59,9 @@ import QrDialog from "../components/QrDialog";
 import QuickPost from "../components/QuickPost";
 import ScheduleDialog, { scheduleText } from "../components/ScheduleDialog";
 import SemesterWizard from "../components/SemesterWizard";
+import AcademicCenter from "../components/AcademicCenter";
+import { useIntakeReview } from "../hooks/useIntakeReview";
+import { expiredIntake, taipeiDate } from "../site/admissions.js";
 import ContentTables from "../components/ContentTables";
 import ShareDraft from "../components/ShareDraft";
 import Comments, { sectionOf } from "../components/Comments";
@@ -88,7 +92,7 @@ import RelocatePanel from "../components/RelocatePanel";
 import TextSizePanel from "../components/TextSizePanel";
 import ColorPanel from "../components/ColorPanel";
 import { applyColorMap } from "../site/palette.js";
-import PublishSummary, { PublishChecks } from "../components/PublishSummary";
+import PublishSummary, { PublishChecks, AcademicSummary, PublishedAcademics } from "../components/PublishSummary";
 import AnimationLibrary from "../components/AnimationLibrary";
 import EmbedDialog from "../components/EmbedDialog";
 import PagesPanel from "../components/PagesPanel";
@@ -133,8 +137,8 @@ function ErrorMessage({ text, onClose }) {
 
 const FIRST_KEY = "labsite.firstrun.v1";
 
-export default function Project({ p, device, setDevice, setConfirm }) {
-  const [tab, setTab] = useState("blocks");
+export default function Project({ p, device, setDevice, setConfirm, trial }) {
+  const [tab, showTab] = useState("blocks");
   // 標註多處: numbered pins the assistant asks the preview to show.
   const [pins, setPins] = useState([]);
   const [libraryOpen, setLibraryOpen] = useState(false);
@@ -149,7 +153,32 @@ export default function Project({ p, device, setDevice, setConfirm }) {
   // Off while the user types in the preview: the inspector shows the field
   // but leaves the keyboard focus in the page.
   const [grabFocus, setGrabFocus] = useState(true);
-  const [guide, setGuide] = useState(() => !guideDismissed());
+  const [guide, setGuide] = useState(() => !trial && !guideDismissed());
+  const [academicTab, setAcademicTab] = useState(p.project?.reviewIntake ? "review" : null);
+  // An academic form is only a proposal until the review is accepted.
+  // Ask before leaving it, and do not even switch the underlying page on cancel.
+  const [academicPending, setAcademicPending] = useState(false);
+  const leaveAcademic = (go = () => {}) => {
+    const action = () => {
+      setAcademicTab(null);
+      setAcademicPending(false);
+      return go();
+    };
+    if (!academicTab || !academicPending) return action();
+    setConfirm({
+      title: "放棄尚未套用的修改？",
+      description: "招生或論文欄位還有修改。離開會清除這些輸入，已套用的草稿會保留。",
+      confirmLabel: "放棄修改",
+      confirmColor: "red",
+      action,
+    });
+  };
+  const setTab = (next) => leaveAcademic(() => {
+    showTab(next);
+    if (next !== "blocks") showStudioPane(studioRef, ".studio-right");
+  });
+  const cloudIntake = useIntakeReview(p.cloudCalls, p.cloudSite, !!academicTab);
+  const intake = trial?.intake ?? cloudIntake;
   const [addPub, setAddPub] = useState(false);
   const [bulkPub, setBulkPub] = useState(null); // { n, works?, orcid? }
   const [orcidNonce, setOrcidNonce] = useState(0);
@@ -192,10 +221,12 @@ export default function Project({ p, device, setDevice, setConfirm }) {
   // The side columns stick right under the bar, whatever height it wraps to.
   const studioRef = useRef(null);
   const barRef = useRef(null);
+  const [toolsOpen, setToolsOpen] = useState(false);
   useEffect(() => {
     const bar = barRef.current;
     if (!bar || typeof ResizeObserver === "undefined") return;
     const set = () => {
+      bar.style.setProperty("--bar-height", bar.offsetHeight + "px");
       const top = parseFloat(getComputedStyle(bar).top) || 0;
       // offsetHeight is in the page's own (unzoomed) pixels, like `top`.
       studioRef.current?.style.setProperty("--studio-top", Math.round(top + bar.offsetHeight) + "px");
@@ -209,8 +240,12 @@ export default function Project({ p, device, setDevice, setConfirm }) {
     const right = studioRef.current?.querySelector(".studio-right");
     if (right) ro.observe(right);
     set();
-    return () => ro.disconnect();
-  });
+    window.addEventListener("resize", set);
+    return () => {
+      window.removeEventListener("resize", set);
+      ro.disconnect();
+    };
+  }, [p.project, p.current, tab, academicTab]);
   const [promptsOpen, setPromptsOpen] = useState(false);
   const [aiSeed, setAiSeed] = useState(null);
   const [aiOpen, setAiOpen] = useState(false);
@@ -247,6 +282,7 @@ export default function Project({ p, device, setDevice, setConfirm }) {
     // On LabSite Cloud the tour and the start screen take the place of the
     // three-step card (still under 使用說明).
     setGuide(false);
+    if (p.project?.reviewIntake) return;
     let fromWizard = false;
     try {
       fromWizard = sessionStorage.getItem("labsite.afterWizard") === openedSite;
@@ -266,6 +302,22 @@ export default function Project({ p, device, setDevice, setConfirm }) {
     return () => clearTimeout(t);
   }, [openedSite]);
   // A request for another page waits until that page is open.
+  const [introPage, setIntroPage] = useState(null);
+  useEffect(() => {
+    if (!introPage || p.loadingPage) return;
+    setIntroPage(null);
+    if (introPage !== p.current || tab !== "blocks") return;
+    const boxes = [...studioRef.current.querySelectorAll(".studio-right .field-inspector textarea")].slice(0, 4);
+    const zh = (t) => /[\u4e00-\u9fff]/.test(t.value);
+    const box = boxes.sort((a, b) => zh(b) - zh(a) || b.value.length - a.value.length)[0];
+    if (box) {
+      box.focus({ preventScroll: true });
+      box.select();
+      box.scrollIntoView({ block: "center" });
+      p.notify("反白的是首頁介紹。輸入研究室的介紹後，按「發布」更新網站。");
+    }
+  }, [introPage, p.loadingPage, p.current, tab]);
+
   const [pendingAsk, setPendingAsk] = useState(null);
   useEffect(() => {
     if (pendingAsk && p.current === pendingAsk.page && p.html) {
@@ -287,7 +339,7 @@ export default function Project({ p, device, setDevice, setConfirm }) {
     const drop = (e) => {
       if (!hasFiles(e) || e.defaultPrevented) return;
       e.preventDefault();
-      p.notify("照片請拖到左邊的照片欄位、右邊預覽中的圖片上" + (p.album?.ok ? "，或「活動相簿」分頁。" : "。"));
+      p.notify("照片請拖到照片欄位或預覽中的圖片上" + (p.album?.ok ? "，或「活動相簿」分頁。" : "。"));
     };
     window.addEventListener("dragover", over);
     window.addEventListener("drop", drop);
@@ -299,6 +351,15 @@ export default function Project({ p, device, setDevice, setConfirm }) {
   const parsed = useMemo(() => (p.html ? parsePage(p.html) : null), [p.html]);
   const sections = useMemo(() => (parsed ? listSections(parsed.doc) : []), [parsed]);
   const head = useMemo(() => (parsed ? readHead(parsed.doc) : null), [parsed]);
+  const today = intake?.today || taipeiDate();
+  const expired = useMemo(() => expiredIntake(parsed?.doc, today), [parsed, today]);
+  const intakeNotice = intake?.notice || (expired && { kind: "expired", text: "草稿招生截止日已過（" + expired + "）" }) ||
+    (intake?.error && { kind: "error", text: "暫時無法核對公開版招生資訊" });
+  const intakeAction = intakeNotice?.kind === "error" ? "重試" : intakeNotice?.kind === "soon" ? "查看招生日期" : "核對招生狀態";
+  const showIntake = () => {
+    if (intakeNotice?.kind === "error") return intake.reload();
+    setAcademicTab(intake?.notice && (!expired || intake.notice.kind !== "expired") ? "review" : "admissions");
+  };
   const selected = Math.min(p.selected, Math.max(0, sections.length - 1));
   const writable = !!p.project?.source.writable;
   const isCloud = p.project?.source.kind === "cloud";
@@ -317,18 +378,15 @@ export default function Project({ p, device, setDevice, setConfirm }) {
     return at >= 0 ? decodeURI(String(url).slice(at).split(/[?#]/)[0]) : String(url);
   };
   const shareUrl = (assetPath) => (p.cloudSite?.url ? p.cloudSite.url.replace(/\/?$/, "/") + assetPath : assetPath);
-  // Before publishing, list every saved change that would go live (by whom),
-  // plus anything still unsaved here, so nobody publishes work by surprise.
-  const unsavedNames = () => [
-    ...p.dirtyPages.map((x) => p.labelOf(x.replace(/^en\//, "")) +(x.startsWith("en/") ? "（英文）" : "")),
-    ...(p.nav?.dirty && p.nav.file !== "js/data.js" ? ["選單"] : []),
-    ...(p.siteDirty ? ["網站資料／活動相簿"] : []),
-    ...(p.textSize?.dirty ? ["外觀"] : []),
-    ...(p.albumsDirty ? ["雲端相簿"] : []),
-  ];
   // 學生、助理 (contributor): instead of 發布, the saved changes go to the
   // site's teachers with a note (the same checks and changes are shown).
   const contributor = isCloud && p.cloudSite?.role === "contributor";
+  const openCheck = (page, kind) => {
+    setConfirm(null);
+    if (kind === "admissions" || kind === "papers") setAcademicTab(kind);
+    else if (page) enter("blocks", page);
+    else setTab("site");
+  };
   const onRequestReview = async () => {
     if (p.anyDirty && !(await p.saveAll())) return;
     await p.waitForSaves();
@@ -337,8 +395,7 @@ export default function Project({ p, device, setDevice, setConfirm }) {
       p.setError("無法確認待審版本，請重新整理後再試。");
       return;
     }
-    const changed = [...(pending?.files || []).map((f) => (Array.isArray(f) ? f[0] : f)), ...(p.dirtyPages || [])];
-    const checks = await p.prepublishCheck(changed, { expected: pending.expected }).catch(() => null);
+    const review = await p.reviewRelease(pending).catch(() => null);
     const note = { current: null };
     setConfirm({
       title: "請老師看看並發布？",
@@ -349,8 +406,9 @@ export default function Project({ p, device, setDevice, setConfirm }) {
             <span>給老師的話（選填）</span>
             <textarea ref={(el) => (note.current = el)} rows={3} placeholder="例如：更新了 11 月的活動照片和兩則消息" />
           </label>
-          <PublishChecks checks={checks} onOpen={() => setConfirm(null)} />
-          <PublishSummary p={p} pending={pending} unsaved={p.anyDirty ? unsavedNames() : []} me={p.cloud.me?.email} />
+          <AcademicSummary changes={review?.academics} remindForm={planHas("forms")} />
+          <PublishChecks checks={review?.checks ?? null} onOpen={openCheck} />
+          <PublishSummary p={p} pending={pending} me={p.cloud.me?.email} />
         </>
       ),
       confirmLabel: "送給老師",
@@ -377,34 +435,30 @@ export default function Project({ p, device, setDevice, setConfirm }) {
       p.setError("無法確認待發布版本，請重新整理後再試。公開網站保持不變。");
       return;
     }
-    const changed = [...(pending?.files || []).map((f) => (Array.isArray(f) ? f[0] : f.path || f)), ...(p.dirtyPages || [])];
-    const checks = await p.prepublishCheck(changed, { expected: pending.expected }).catch(() => null);
-    if (!checks) {
+    const review = await p.reviewRelease(pending).catch(() => null);
+    if (!review) {
       p.setError("無法完成這一版的發布前檢查，請重新整理後再試。公開網站保持不變。");
       return;
     }
-    const openCheck = (page) => {
-      setConfirm(null);
-      if (page) {
-        setTab("blocks");
-        if (page !== p.current) switchPage(page);
-      } else setTab("site");
-    };
-    const warn = !checks || checks.some((c) => c.level === "warn");
+    const { checks, academics, changed } = review;
+    const warn = checks.some((c) => c.level === "warn");
     const body = (
       <>
+        <AcademicSummary changes={academics} remindForm={planHas("forms")} />
         <PublishChecks
           checks={checks}
           onOpen={openCheck}
           typoPages={aiOn ? [...new Set(changed.filter((x) => p.pages.includes(x)))].slice(0, 6) : null}
           onTypos={(page) => {
             setConfirm(null);
-            setTab("blocks");
-            if (page !== p.current) switchPage(page);
-            setPendingAsk({ page, text: "檢查這一頁有沒有錯字或不通順的地方。" });
+            leaveAcademic(() => {
+              showTab("blocks");
+              if (page !== p.current) switchPage(page);
+              setPendingAsk({ page, text: "檢查這一頁有沒有錯字或不通順的地方。" });
+            });
           }}
         />
-        <PublishSummary p={p} pending={pending} unsaved={[]} me={p.cloud.me?.email} />
+        <PublishSummary p={p} pending={pending} me={p.cloud.me?.email} />
         <p className="small-note schedule-link">
           想在活動當天或指定時間才上線？
           <button
@@ -421,9 +475,9 @@ export default function Project({ p, device, setDevice, setConfirm }) {
       </>
     );
     const previous = pending.expected.published;
-    const done = (ok) => {
-      if (!ok) return;
-      setPublished({ previous, first: !previous, expected: { draft: pending.expected.draft, published: pending.expected.draft } });
+    const done = (result) => {
+      if (!result) return;
+      setPublished({ undoId: result.undoId, academics, first: !previous, expected: { draft: pending.expected.draft, published: pending.expected.draft } });
       if (firstOn) {
         setFirstPublished(true);
         setFirstOn(false);
@@ -484,14 +538,17 @@ export default function Project({ p, device, setDevice, setConfirm }) {
     );
   const zh = p.pages.filter((x) => !x.startsWith("en/"));
   const en = p.pages.filter((x) => x.startsWith("en/"));
-  const switchPage = (path) => {
+  const switchPage = (path, section) => {
     p.boundary();
-    p.openPage(path);
+    showStudioPane(studioRef, ".editor-canvas");
+    return p.openPage(path, { section });
   };
-  const enter = (toTab, page) => {
-    setTab(toTab);
-    if (page && page !== p.current) switchPage(page);
-  };
+  const enter = (toTab, page, section) => leaveAcademic(() => {
+    showTab(toTab);
+    if (page && (page !== p.current || p.loadingPage || section != null)) return switchPage(page, section);
+    showStudioPane(studioRef, toTab === "blocks" ? ".editor-canvas" : ".studio-right");
+    return true;
+  });
   const hasNews = !!p.news && p.news.reason !== "missing";
   const membersPage = p.pages.find((x) => !x.startsWith("en/") && /(^|\/)(members?|team|people)\.html?$/i.test(x));
   const openPhotos = () => (p.album?.ok ? setTab("album") : setPhotos({}));
@@ -523,7 +580,8 @@ export default function Project({ p, device, setDevice, setConfirm }) {
   const PANEL_TITLES = { data: "論文與成員總表", news: "最新消息", pages: "頁面與選單", site: "研究室資料", theme: "外觀與字體大小", pair: "中英對照", head: "分享設定", album: "活動相簿", history: "舊版本" };
   const inEnglish = p.current?.startsWith("en/");
   const pageList = inEnglish ? en : zh;
-  const state = unsavedCount > 0 ? "dirty" : isCloud && p.cloudSite?.unpublished ? "pending" : "live";
+  const pending = trial?.site.unpublished ?? (isCloud && p.cloudSite?.unpublished);
+  const state = unsavedCount > 0 || academicPending ? "dirty" : pending ? "pending" : "live";
   const auto = p.autosave;
   // On LabSite Cloud edits save themselves; only looks (colours, type) wait for 保存.
   const stateText =
@@ -533,6 +591,8 @@ export default function Project({ p, device, setDevice, setConfirm }) {
         ? auto.status === "error"
           ? "自動保存沒有成功，請按「保存」"
           : "修改會自動保存"
+        : academicPending
+          ? (unsavedCount ? "尚未保存，學術資料待套用" : "學術資料尚未套用")
         : state === "dirty"
           ? auto.on
             ? "外觀的修改尚未保存"
@@ -541,8 +601,8 @@ export default function Project({ p, device, setDevice, setConfirm }) {
             ? auto.on
               ? "已自動保存，尚未發布"
               : "已保存，尚未發布"
-            : isCloud
-              ? "網站是最新的"
+            : trial ? "草稿與訪客版相同" : isCloud
+              ? "草稿已發布"
               : !writable
                 ? "這個來源不能寫回"
                 : "";
@@ -579,12 +639,13 @@ export default function Project({ p, device, setDevice, setConfirm }) {
     isCloud && p.cloudSite?.platform && { id: "platform", icon: <ArrowsClockwise size={30} />, title: "從研究平台同步", text: "論文、學生、個人資料，研究平台改一次網站跟著改", run: go(() => setPlatformOpen(true)) },
     isCloud && p.cloudSite?.papers > 0 && { id: "papers-new", icon: <BookOpen size={30} />, title: `ORCID 有 ${p.cloudSite.papers} 篇新論文`, text: "AI 寫好了消息草稿，看過再加入", run: go(() => setPapersOpen(true)), tone: "ai" },
     aiOn && { id: "import", icon: <FileArrowUp size={30} />, title: "從我的資料帶入", text: "履歷或舊網站，AI 整理好放進網站", run: go(() => setImportOpen(true)), tone: "ai" },
-    { id: "health", icon: <Heartbeat size={30} />, title: "網站體檢", text: "看一遍全站，列出最該先處理的事", run: go(() => setHealth(true)), tone: "ai" },
+    { id: "academic", icon: <GraduationCap size={30} />, title: "學術資料中心", text: "同步招生資訊，編輯中英文論文", run: go(() => setAcademicTab("admissions")) },
+    isCloud && { id: "health", icon: <Heartbeat size={30} />, title: "網站體檢", text: "看一遍全站，列出最該先處理的事", run: go(() => setHealth(true)), tone: "ai" },
     p.project?.source.writable && { id: "autofix", icon: <MagicWand size={30} />, title: "一鍵修正", text: "間距、標點、太大的照片，平台直接改", run: go(() => setFixOpen(true)) },
     hasNews && p.news?.ok && !p.news.sheetId && { id: "news", icon: <Newspaper size={30} />, title: "加一則最新消息", text: "公告、獲獎、活動，日期自動排序", run: go(() => setTab("news")) },
     hasNews && aiOn && p.news?.ok && !p.news.sheetId && { id: "quick", icon: <Camera size={30} />, title: "活動快報", text: "照片＋一句話，AI 寫好中英文消息", run: go(() => setQuickPost(true)), tone: "ai" },
     (p.album?.ok || p.canListAssets) && { id: "photos", icon: <Images size={30} />, title: "放活動照片", text: "一次加很多張，自動縮小", run: go(openPhotos) },
-    publicationPages(p.pages).length > 0 && { id: "pub", icon: <BookOpen size={30} />, title: "加論文", text: "貼 DOI 自動帶出，或一次匯入", run: go(() => setAddPub(true)) },
+    publicationPages(p.pages).length > 0 && { id: "pub", icon: <BookOpen size={30} />, title: "加論文", text: isCloud ? "貼 DOI 自動帶出，或一次匯入" : "輸入作者、年份與論文資料", run: go(() => setAddPub(true)) },
     membersPage && { id: "members", icon: <UsersThree size={30} />, title: "改成員", text: "點成員頁上要改的人", run: go(() => enter("blocks", membersPage)) },
     membersPage && { id: "semester", icon: <GraduationCap size={30} />, title: "學期更新", text: "畢業、年級加一、新成員一次做完", run: go(() => setSemester(true)) },
     homePage && { id: "home", icon: <PencilSimpleLine size={30} />, title: "改首頁的文字", text: "研究室介紹、主視覺標題", run: go(() => enter("blocks", homePage)) },
@@ -598,9 +659,9 @@ export default function Project({ p, device, setDevice, setConfirm }) {
     isCloud && { id: "lab", icon: <IdentificationCard size={30} />, title: "研究室檔案", text: "一句話介紹、語氣、用詞，AI 照這份寫", run: go(() => setLabOpen(true)), tone: "ai" },
     aiOn && { id: "ai", icon: <Sparkle size={30} />, title: "請 AI 助手幫我改", text: "用一句話說想改什麼", run: go(() => setAiOpen(true)), tone: "ai" },
     (publicationPages(p.pages).length > 0 || membersPage) && { id: "data", icon: <ListChecks size={30} />, title: "檢查論文和成員", text: "重複、英文頁缺漏、沒有 DOI", run: go(() => setTab("data")) },
-    { id: "history", icon: <ClockCounterClockwise size={30} />, title: "找回舊版本", text: "看改了什麼，或還原成之前的樣子", run: go(() => setTab("history")) },
+    isCloud && { id: "history", icon: <ClockCounterClockwise size={30} />, title: "找回舊版本", text: "看改了什麼，或還原成之前的樣子", run: go(() => setTab("history")) },
   ].filter(Boolean);
-  const startStatus = p.cloudSite && !p.cloudSite.published ? "這是草稿，首次發布後訪客才能看到網站。" : p.cloudSite?.unpublished ? "有修改還沒發布，訪客看到的還是舊的網站。" : "網站是最新的。";
+  const startStatus = p.cloudSite && !p.cloudSite.published ? "這是草稿，首次發布後訪客才能看到網站。" : p.cloudSite?.unpublished ? "有修改還沒發布，訪客看到的還是舊的網站。" : "已保存的修改都已發布。";
   const me = p.cloud?.me;
   const firstSteps =
     firstOn && isCloud
@@ -649,20 +710,12 @@ export default function Project({ p, device, setDevice, setConfirm }) {
                   label: "改首頁的一句話",
                   primary: true,
                   run: go(() => {
-                    if (homePage) enter("blocks", homePage);
-                    setTimeout(() => p.setSelected(0), 400);
-                    // The sentence that introduces the lab: the longest Chinese text in the first block.
-                    setTimeout(() => {
-                      const boxes = [...document.querySelectorAll(".studio-right .field-inspector textarea")].slice(0, 4);
-                      const zh = (t) => /[\u4e00-\u9fff]/.test(t.value);
-                      const box = boxes.sort((a, b) => zh(b) - zh(a) || b.value.length - a.value.length)[0];
-                      if (box) {
-                        box.scrollIntoView({ block: "center" });
-                        box.focus();
-                        box.select();
-                      }
-                    }, 1100);
-                    p.notify("右邊反白的就是首頁那一句，直接改成你們研究室的介紹。改好後按右上角的「發布」。");
+                    if (homePage) leaveAcademic(() => {
+                      showTab("blocks");
+                      p.boundary();
+                      setIntroPage(homePage);
+                      p.openPage(homePage, { section: 0 });
+                    });
                   }),
                 },
               ],
@@ -672,6 +725,7 @@ export default function Project({ p, device, setDevice, setConfirm }) {
       : null;
   const monthly = healthReport && Date.now() - healthReport.at < HEALTH_EVERY ? healthReport : null;
   const startNotices = [
+    intakeNotice && { id: "intake", text: intakeNotice.text + "，" + intakeAction + " →", run: go(showIntake) },
     monthly &&
       monthly.top.length > 0 && {
         id: "monthly",
@@ -686,8 +740,7 @@ export default function Project({ p, device, setDevice, setConfirm }) {
       text: `有 ${openComments.length} 則留言還沒處理 →`,
       run: go(() => {
         const c = openComments[openComments.length - 1];
-        enter("blocks", c.page);
-        setTimeout(() => p.setSelected(c.section), 400);
+        enter("blocks", c.page, c.section);
       }),
     },
     (p.sync || []).length > 0 && { id: "sync", text: `這一頁有 ${p.sync.length} 段中英文沒有一起更新 →`, run: go(() => setTab("blocks")) },
@@ -696,14 +749,24 @@ export default function Project({ p, device, setDevice, setConfirm }) {
     // Store what was just typed before leaving; only unsaved looks still need a decision.
     const stored = auto.on && auto.pending ? await p.flushAutosave() : true;
     const left = auto.on ? (stored ? (p.textSize?.dirty ? 1 : 0) : unsavedCount) : unsavedCount;
-    if (left > 0) setConfirm({ title: "離開這個網站？", description: "有 " + left + " 處修改尚未保存，離開後會遺失。", action: p.closeProject });
+    if (left > 0 || academicPending) setConfirm({
+      title: "離開這個網站？",
+      description: [
+        left > 0 && `有 ${left} 處修改尚未保存。`,
+        academicPending && "學術資料尚未套用到草稿。",
+        "離開會清除這些輸入。",
+      ].filter(Boolean).join(""),
+      confirmLabel: "放棄修改並離開",
+      confirmColor: "red",
+      action: p.closeProject,
+    });
     else p.closeProject();
   };
   return (
     <div className="studio" ref={studioRef}>
-      <div className="studio-bar" ref={barRef}>
-        <button type="button" className="studio-site" onClick={close} title="回到網站列表">
-          <CaretLeft size={16} />
+      <div className="studio-bar" ref={barRef} data-tools-open={toolsOpen || undefined}>
+        <button type="button" className="studio-site" onClick={trial?.options ?? close} title={trial ? "試用選項" : "回到網站列表"}>
+          {!trial && <CaretLeft size={16} />}
           <strong>{p.project.source.name}</strong>
         </button>
         <IconButton label="復原" onClick={p.undo} disabled={!p.canUndo}>
@@ -712,14 +775,16 @@ export default function Project({ p, device, setDevice, setConfirm }) {
         <IconButton label="重做" onClick={p.redo} disabled={!p.canRedo}>
           <ArrowClockwise size={19} />
         </IconButton>
-        <span className="studio-page">
-          <strong>{p.labelOf(p.current)}</strong>
-          <span>{p.current}</span>
-        </span>
-        <span className={"studio-state " + (auto.on && auto.pending && auto.status === "error" ? "dirty" : auto.on && auto.pending ? "pending" : state)} role="status">
-          {stateText}
-        </span>
-        <Presence others={p.others} current={p.current} labelOf={p.labelOf} onOpen={(page) => page && page !== p.current && switchPage(page)} />
+        <div className="studio-context">
+          <span className="studio-page">
+            <strong>{p.labelOf(p.current)}</strong>
+            <span>{p.current}</span>
+          </span>
+          <span className={"studio-state " + (auto.on && auto.pending && auto.status === "error" ? "dirty" : auto.on && auto.pending ? "pending" : state)} role="status">
+            {p.loadingPage ? `正在讀取${p.labelOf(p.loadingPage)}…` : stateText}
+          </span>
+        </div>
+        <Presence others={p.others} current={p.current} labelOf={p.labelOf} onOpen={(page) => page && page !== p.current && enter("blocks", page)} />
         {isCloud && p.cloudSite?.schedule && (
           <span className={"schedule-chip" + (p.cloudSite.schedule.error ? " failed" : "")} role="status">
             {p.cloudSite.schedule.error ? `預約發布沒有成功：${p.cloudSite.schedule.error}` : `已預約 ${scheduleText(p.cloudSite.schedule.at)} 發布`}
@@ -744,18 +809,19 @@ export default function Project({ p, device, setDevice, setConfirm }) {
         )}
         {writable && (unsavedCount > 0 || !isCloud) && (
           <Button
-            variant={isCloud ? "surface" : "solid"}
-            color={isCloud ? "gray" : undefined}
+            variant={isCloud || trial ? "surface" : "solid"}
+            color={isCloud || trial ? "gray" : undefined}
             onClick={p.saveAll}
             disabled={unsavedCount === 0 || p.busy}
-            title={auto.on ? "現在就存成草稿（平常會自動保存）" : undefined}
+            title={academicPending ? "只保存已套用的草稿。請先核對並套用學術資料。" : auto.on ? "現在就存成草稿（平常會自動保存）" : undefined}
           >
             <FloppyDisk size={18} />
             {p.busy ? "處理中" : auto.on ? "保存" : unsavedCount > 1 ? `保存（${unsavedCount}）` : "保存"}
           </Button>
         )}
+        {trial?.actions}
         {isCloud && p.cloudSite?.url && (
-          <Button variant="surface" color="gray" onClick={() => window.open(withEditButton(p.cloudSite.url), "_blank", "noopener")} title={"在新分頁打開 " + p.cloudSite.url}>
+          <Button variant="surface" color="gray" className="studio-visit" onClick={() => window.open(withEditButton(p.cloudSite.url), "_blank", "noopener")} title={"在新分頁打開 " + p.cloudSite.url}>
             <ArrowSquareOut size={18} />
             看網站
           </Button>
@@ -767,7 +833,7 @@ export default function Project({ p, device, setDevice, setConfirm }) {
           </Button>
         )}
         {isCloud && p.cloudSite?.url && (
-          <IconButton label="QR Code（海報、名片用）" onClick={() => setQrOpen(true)}>
+          <IconButton className="icon-button studio-extra" label="QR Code（海報、名片用）" onClick={() => setQrOpen(true)}>
             <QrCode size={19} />
           </IconButton>
         )}
@@ -783,27 +849,23 @@ export default function Project({ p, device, setDevice, setConfirm }) {
             {contributor ? "請老師發布" : "發布"}
           </Button>
         )}
-        <Button
-          variant="surface"
-          color="gray"
-          className="phone-only"
-          onClick={() => document.querySelector(".editor-canvas")?.scrollIntoView({ behavior: "smooth" })}
-        >
-          <Eye size={18} />
-          看預覽
-        </Button>
-        {isCloud && writable && (
+        <button type="button" className="icon-button studio-tools" aria-expanded={toolsOpen} aria-label="更多工具"
+          onClick={() => setToolsOpen(open => !open)}>
+          {toolsOpen ? <X size={19} /> : <DotsThree size={22} weight="bold" />}
+        </button>
+        {(isCloud || trial) && writable && (
           <Button variant="surface" color="gray" className="start-open" onClick={() => setStart(true)} title="常用的修改，一鍵到">
             <House size={18} />
             今天想改什麼
           </Button>
         )}
-        <IconButton label="使用說明" onClick={() => setGuide((g) => !g)}>
+        <IconButton className="icon-button studio-extra" label="使用說明" onClick={() => setGuide((g) => !g)}>
           <Question size={19} />
         </IconButton>
-        <IconButton label="下載此頁 HTML" onClick={() => download(p.html, p.current.split("/").pop(), "text/html")}>
+        <IconButton className="icon-button studio-extra" label="下載此頁 HTML" onClick={() => download(p.html, p.current.split("/").pop(), "text/html")}>
           <DownloadSimple size={18} />
         </IconButton>
+        <StudioNav studio={studioRef} />
       </div>
       {p.error && (
         <ErrorMessage text={p.error} onClose={() => p.setError(null)} />
@@ -833,7 +895,7 @@ export default function Project({ p, device, setDevice, setConfirm }) {
         <Tour
           steps={[
             { selector: ".start-open", title: "今天想改什麼", text: "最常做的修改都在這裡：加消息、加論文、換照片、改成員……點大按鈕就直接到要改的地方。" },
-            { selector: ".studio-left", title: "左邊：網站的結構", text: "「新增」是最常用的捷徑；「網站」列出每一頁和頁裡的段落；「資料」是消息、照片、論文總表；「設定」有外觀、分享和舊版本。" },
+            { selector: ".studio-left", title: "左邊：網站的結構", text: "「新增」是最常用的捷徑；「網站」列出每一頁和頁裡的段落；「資料」可開啟學術資料中心，核對招生資訊和論文；「設定」有外觀、分享和舊版本。" },
             { selector: ".editor-canvas .canvas-frame, .editor-canvas", title: "中間：網站預覽", text: "這就是訪客會看到的樣子，電腦和手機並排。直接點文字或照片，就能修改那個地方。" },
             { selector: ".studio-right", title: "右邊：修改欄位", text: "點了預覽或左邊的段落，這裡就會出現可以改的文字、照片和連結。" },
             { selector: ".ai-launcher", title: "AI 助手", text: "不知道去哪裡改，就直接寫想怎麼改，例如「把電話改成 02-1234-5678」。助手會先給你看，按「套用」才會改。" },
@@ -857,7 +919,7 @@ export default function Project({ p, device, setDevice, setConfirm }) {
         />
       )}
       {isCloud && p.cloudSite?.platform && <PlatformSync p={p} open={platformOpen} onClose={() => setPlatformOpen(false)} />}
-      {isCloud && <FormInbox p={p} open={formOpen} onClose={() => setFormOpen(false)} />}
+      {isCloud && <FormInbox p={p} open={formOpen} onClose={() => { setFormOpen(false); intake?.reload(); }} />}
       {isCloud && <AskSettings p={p} open={askOpen} onClose={() => setAskOpen(false)} />}
       {isCloud && <SocialPost p={p} open={socialOpen} onClose={() => setSocialOpen(false)} />}
       {isCloud && <AnnualReport p={p} open={reportOpen} onClose={() => setReportOpen(false)} membersPage={membersPage} />}
@@ -906,15 +968,15 @@ export default function Project({ p, device, setDevice, setConfirm }) {
           }}
         />
       )}
-      {start && !tour && isCloud && (
+      {start && !tour && (isCloud || trial) && (
         <StartScreen
-          siteName={p.cloudSite?.name}
-          status={startStatus}
+          siteName={p.cloudSite?.name ?? p.project.source.name}
+          status={trial?.status ?? startStatus}
           notices={startNotices}
           tiles={startTiles}
           first={firstSteps}
           onClose={() => setStart(false)}
-          onTour={() => {
+          onTour={trial ? undefined : () => {
             setStart(false);
             setTour(true);
           }}
@@ -937,12 +999,14 @@ export default function Project({ p, device, setDevice, setConfirm }) {
             const actions = {
               news: () => setTab("news"),
               data: () => setTab("data"),
+              admissions: () => setAcademicTab("admissions"),
+              "paper-pairs": () => setAcademicTab("papers"),
               papers: () => setAddPub(true),
               members: () => membersPage && enter("blocks", membersPage),
               start: () => enter("blocks", homePage),
               publish: () => onPublish(),
               sync: () => setTab("blocks"),
-              comments: () => first && (enter("blocks", first.page), setTimeout(() => p.setSelected(first.section), 400)),
+              comments: () => first && enter("blocks", first.page, first.section),
               share: () => setQrOpen(true),
               english: () => p.pages.includes("en/index.html") && enter("blocks", "en/index.html"),
               autofix: () => setFixOpen(true),
@@ -996,11 +1060,16 @@ export default function Project({ p, device, setDevice, setConfirm }) {
         }}
       />
       <Modal
-        open={!!published}
+        open={!!published && !formOpen}
         onClose={() => setPublished(null)}
         title={published?.first ? "完成第一次發布！" : "已經發布"}
         description={published?.first ? "訪客現在看到的是你剛改好的網站。之後每次想改什麼，打開網站就會看到「今天想改什麼」。" : "訪客現在看到的是最新的網站（幾秒內更新）。"}
       >
+        <PublishedAcademics
+          changes={published?.academics}
+          siteUrl={p.cloudSite?.url}
+          onForm={!contributor && planHas("forms") ? () => setFormOpen(true) : null}
+        />
         <div className="published-actions">
           {p.cloudSite?.url && (
             <Button
@@ -1016,7 +1085,7 @@ export default function Project({ p, device, setDevice, setConfirm }) {
             繼續修改
           </Button>
         </div>
-        {published?.previous && published.previous !== p.cloudSite?.published && (
+        {published?.undoId && published.expected.published === p.cloudSite?.published && published.expected.draft === p.cloudSite?.draft && (
           <div className="published-undo">
             <span>發現改錯了？可以讓網站回到發布前的樣子；你剛才的修改會留在草稿裡。</span>
             <Button
@@ -1024,9 +1093,8 @@ export default function Project({ p, device, setDevice, setConfirm }) {
               color="gray"
               disabled={p.busy}
               onClick={async () => {
-                const previous = published.previous;
                 setPublished(null);
-                await p.publishCloud(previous, { expected: published.expected, message: "網站已回到發布前的樣子。你的修改還在草稿裡，改好後再按「發布」。" });
+                await p.publishCloud(null, { undoId: published.undoId, expected: published.expected, message: "網站已回到發布前的樣子。你的修改還在草稿裡，改好後再按「發布」。" });
               }}
             >
               回到上一版
@@ -1034,9 +1102,13 @@ export default function Project({ p, device, setDevice, setConfirm }) {
           </div>
         )}
       </Modal>
-      {guide && !tour && <EditorGuide onClose={() => setGuide(false)} isCloud={isCloud} hasAlbum={!!p.album?.ok} hasNews={hasNews} hasAi={aiOn} />}
-      <div className={"studio-body" + (tab === "pair" || tab === "data" ? " wide-inspector" : "")}>
+      {guide && !tour && <EditorGuide onClose={() => setGuide(false)} offline={!!trial} isCloud={isCloud} hasAlbum={!!p.album?.ok} hasNews={hasNews} hasAi={aiOn} />}
+      <div className={"studio-body" + (academicTab ? " ac-open" : tab === "pair" || tab === "data" ? " wide-inspector" : "")}>
         <aside className="studio-left" aria-label="網站結構">
+          {intakeNotice && <div className="review-banner intake-banner" role="status">
+            <p>{intakeNotice.text}</p>
+            <button type="button" className="text-link" onClick={showIntake}>{intakeAction}</button>
+          </div>}
           {isCloud && <ReviewBanner key={p.cloudSite?.review?.id ?? p.cloudSite?.review?.at} p={p} onPublish={onPublish} />}
           {isCloud && p.cloudSite?.platform?.pending > 0 && (
             <div className="review-banner platform-banner" role="status">
@@ -1055,11 +1127,12 @@ export default function Project({ p, device, setDevice, setConfirm }) {
               </div>
             </div>
           )}
-          {isCloud && writable && !contributor && (
+          {(isCloud || trial) && writable && !contributor && (
             <GettingStarted
               p={p}
+              site={trial?.site}
               onGo={(go) => {
-                if (go.publish) return onPublish();
+                if (go.publish) return trial ? trial.publish() : onPublish();
                 if (go.tab) return setTab(go.tab);
                 if (go.page) enter("blocks", go.page);
                 if (go.papers) {
@@ -1088,11 +1161,11 @@ export default function Project({ p, device, setDevice, setConfirm }) {
               網站
               {p.pair && (
                 <span className="tree-lang" role="group" aria-label="語言">
-                  <button type="button" className={inEnglish ? "" : "active"} disabled={p.busy} onClick={() => inEnglish && switchPage(p.pair)}>
+                  <button type="button" className={inEnglish ? "" : "active"} disabled={!p.canNavigate} onClick={() => inEnglish && enter("blocks", p.pair)}>
                     中文
                   </button>
                   <span aria-hidden="true">｜</span>
-                  <button type="button" className={inEnglish ? "active" : ""} disabled={p.busy} onClick={() => !inEnglish && switchPage(p.pair)}>
+                  <button type="button" className={inEnglish ? "active" : ""} disabled={!p.canNavigate} onClick={() => !inEnglish && enter("blocks", p.pair)}>
                     English
                   </button>
                 </span>
@@ -1102,16 +1175,14 @@ export default function Project({ p, device, setDevice, setConfirm }) {
               {pageList.map((path) => {
                 const open = path === p.current;
                 return (
-                  <li key={path} role="treeitem" aria-expanded={open} aria-selected={open && tab === "blocks"}>
+                  <li key={path} role="treeitem" aria-expanded={open} aria-selected={open && !academicTab && tab === "blocks"}>
                     <button
                       type="button"
                       className={"tree-page" + (open ? " open" : "")}
-                      disabled={p.busy}
+                      disabled={!p.canNavigate}
+                      aria-busy={p.loadingPage === path}
                       title={path}
-                      onClick={() => {
-                        if (!open) switchPage(path);
-                        setTab("blocks");
-                      }}
+                      onClick={() => enter("blocks", path)}
                     >
                       <span className="tree-caret" aria-hidden="true">{open ? "▾" : "▸"}</span>
                       {p.labelOf(path)}
@@ -1133,11 +1204,12 @@ export default function Project({ p, device, setDevice, setConfirm }) {
                           marks={syncMarks}
                           notes={commentCounts}
                           selected={selected}
-                          onSelect={(i) => {
+                          onSelect={(i) => leaveAcademic(() => {
                             p.setSelected(i);
                             p.setFocus(null);
-                            setTab("blocks");
-                          }}
+                            showTab("blocks");
+                            showStudioPane(studioRef, ".studio-right");
+                          })}
                           onMove={p.move}
                           onDuplicate={p.duplicate}
                           onRemove={(i) =>
@@ -1196,6 +1268,11 @@ export default function Project({ p, device, setDevice, setConfirm }) {
           <section className="tree-group">
             <h2>資料</h2>
             <ul className="tree tree-flat">
+              <li>
+                <button type="button" className={"academic-open" + (academicTab ? " active" : "")} onClick={() => setAcademicTab("admissions")}>
+                  學術資料中心 <GraduationCap size={17} />
+                </button>
+              </li>
               {hasNews && (
                 <li>
                   <button type="button" className={tab === "news" ? "active" : ""} onClick={() => setTab("news")}>
@@ -1270,6 +1347,22 @@ export default function Project({ p, device, setDevice, setConfirm }) {
             </ul>
           </section>
         </aside>
+        {academicTab ? (
+          <AcademicCenter
+            p={p}
+            intake={intake}
+            initial={academicTab}
+            device={device}
+            setDevice={setDevice}
+            saveHint={trial ? "回到編輯器按「保存」，再用「模擬發布」核對訪客版。" : undefined}
+            onPending={setAcademicPending}
+            setConfirm={setConfirm}
+            onClose={() => leaveAcademic(() => studioRef.current?.querySelector(".academic-open")?.focus({ preventScroll: true }))}
+            onOpen={(page, section) => enter("blocks", page, section)}
+            onTable={publicationPages(p.pages).length || membersPage ? () => setTab("data") : null}
+            onAdd={publicationPages(p.pages).length ? () => leaveAcademic(() => setAddPub(true)) : null}
+          />
+        ) : (
         <aside className="studio-right inspector" aria-label="修改選到的內容">
           {tab !== "blocks" && (
             <div className="studio-panel-head">
@@ -1299,10 +1392,7 @@ export default function Project({ p, device, setDevice, setConfirm }) {
                 p={p}
                 writable={writable}
                 setConfirm={setConfirm}
-                onOpen={(page, section) => {
-                  enter("blocks", page);
-                  if (section != null) setTimeout(() => p.setSelected(section), 300);
-                }}
+                onOpen={(page, section) => enter("blocks", page, section)}
               />
             </div>
           ) : tab === "news" && p.news ? (
@@ -1435,6 +1525,7 @@ export default function Project({ p, device, setDevice, setConfirm }) {
             </>
           )}
         </aside>
+        )}
         <LibraryPanel p={p} sections={sections} selected={selected} open={libraryOpen} onClose={() => setLibraryOpen(false)} />
         <AddToLibrary p={p} section={sections[saving]} index={saving} open={saving !== null} onClose={() => setSaving(null)} />
         <CloudAlbums p={p} open={!!photos} onPick={photos?.pick} pickTitle={photos?.title} onClose={() => setPhotos(null)} setConfirm={setConfirm} />
@@ -1473,7 +1564,7 @@ export default function Project({ p, device, setDevice, setConfirm }) {
           openManager={() => setPhotos({})}
           onInsert={(opts) => p.insertBlock(insertAfter, "album", opts)}
         />
-        <SitePreview
+        {!academicTab && <SitePreview
           html={p.colors?.previewing ? applyColorMap(p.html, p.colors.map).text : p.html}
           pagePath={p.current}
           source={p.previewSource}
@@ -1488,19 +1579,19 @@ export default function Project({ p, device, setDevice, setConfirm }) {
             setTab("blocks");
             p.setSelected(i);
             p.setFocus(path);
-            // On a phone the editor sits above the preview: bring the field into view.
-            if (!typing && window.matchMedia("(max-width: 767px)").matches)
-              document.querySelector(".inspector")?.scrollIntoView({ behavior: "smooth" });
+            if (!typing) showStudioPane(studioRef, ".studio-right");
           }}
           onNavigate={switchPage}
           onDropImage={writable ? (i, path, file) => p.replaceImage(i, path, file) : null}
-          onInline={writable ? (i, path, changes) => p.inlineEdit(i, path, changes) : null}
-          onInlineBroken={() => p.notify("這段文字裡有粗體、連結之類的格式被刪掉了，已還原。請改在左邊的欄位修改。")}
+          onInline={writable ? p.inlineEdit : null}
+          onInlineBroken={(empty) => p.notify(empty
+            ? "這段文字已還原。若要清空內容，請從對應的欄位修改。"
+            : "這段文字裡的格式被刪掉了，已還原。請在對應的文字欄位修改。")}
           canPlayMotion={!!p.theme?.vars["--motion"]}
           // 中英對照 takes the room of the second preview.
-          device={tab === "pair" && device === "both" ? "desktop" : device}
+          device={tab === "pair" && device === "both" ? "auto" : device}
           setDevice={setDevice}
-        />
+        />}
       </div>
     </div>
   );

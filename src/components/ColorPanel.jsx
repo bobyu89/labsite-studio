@@ -56,7 +56,7 @@ export default function ColorPanel({ p, writable }) {
           </Button>
         </div>
       ) : (
-        <p className="small-note">點一個顏色，右邊預覽會立刻換上新配色；確定喜歡再按「套用」。</p>
+        <p className="small-note">點一個顏色，預覽會立刻換上新配色。確定喜歡再按「套用」。</p>
       )}
       {c.canRestore && !c.previewing && (
         <Button size="1" variant="ghost" onClick={c.restore} disabled={!writable || p.busy}>
