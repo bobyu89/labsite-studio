@@ -334,3 +334,12 @@ export function cloudSource(site, fetchImpl = (...a) => fetch(...a)) {
   };
   return source;
 }
+
+// A schedule approves one exact version (cloud/src/schedule.js). When the draft or the
+// public site has moved on since, the job stops at its time: the editor says so at once.
+// `site` is an entry of /api/me's sites.
+export const scheduleStale = (site) => {
+  const s = site?.schedule;
+  if (!s || s.error) return false;
+  return !s.expected?.draft || s.expected.draft !== site.draft || s.expected.published !== site.published;
+};

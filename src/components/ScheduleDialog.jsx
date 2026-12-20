@@ -39,7 +39,7 @@ export default function ScheduleDialog({ p, expected, open, onClose }) {
     }
   };
   return (
-    <Modal open={open} onClose={onClose} title="預約時間發布" description={`只發布已確認的版本 ${expected?.draft?.slice(0,7) || ""}。`}>
+    <Modal open={open} onClose={onClose} title="預約時間發布" description={`只發布你剛才確認的內容（版本 ${expected?.draft?.slice(0,7) || ""}）。`}>
       <div className="schedule-dialog">
         <label className="field">
           <span>發布時間（台北時間）</span>
@@ -47,7 +47,7 @@ export default function ScheduleDialog({ p, expected, open, onClose }) {
         </label>
         <ul className="small-note schedule-notes">
           <li>系統每 10 分鐘檢查一次，最多晚 10 分鐘上線。</li>
-          <li>若草稿、公開版本或發布權限改變，預約會暫停。檢查內容後請重新預約。</li>
+          <li>預約後又改了內容（或有人先發布了），這個預約就不會執行，畫面上方會提醒你重新預約。</li>
           <li>時間到之前按「發布」，預約會自動取消。</li>
         </ul>
         {error && <p className="small-note error-text">{error}</p>}

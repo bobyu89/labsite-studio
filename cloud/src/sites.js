@@ -76,21 +76,25 @@ export function route(url, env) {
 
 // A withdrawal can be recorded just before a sync is interrupted. Old previews, a restored
 // draft and a public version that still needs manual review must not re-expose those records.
+// `guarded`: withdrawals can reach this site at all (it is linked to the research platform,
+// or still carries rules from an earlier link). Only then are the publication and member
+// pages kept out of browser caches; every other site caches them like any page.
 const cleared = new Map();
-async function mayServeRecords(env, tree) {
-  const key = "platform-withdrawn:" + tree.siteId;
-  const rules = (await getSettings(env, [key]))[key];
-  if (!rules) return true;
+async function recordPolicy(env, tree) {
+  const key = "platform-withdrawn:" + tree.siteId, link = "platform:" + tree.siteId;
+  const settings = await getSettings(env, [key, link]);
+  const rules = settings[key];
+  if (!rules) return { serve: true, guarded: !!settings[link] };
   const version = tree.siteId + ":" + tree.version;
-  if (cleared.get(version) === rules) return true;
+  if (cleared.get(version) === rules) return { serve: true, guarded: true };
   try {
     const { assertPublishable } = await import("./platform-privacy.js");
     await assertPublishable(env, tree, rules);
     if (cleared.size >= 32) cleared.delete(cleared.keys().next().value);
     cleared.set(version,rules);
-    return true;
+    return { serve: true, guarded: true };
   } catch {
-    return false;
+    return { serve: false, guarded: true };
   }
 }
 
@@ -245,12 +249,13 @@ export async function serve(request, env, ctx, fetchImpl = fetch) {
   if (!entry) return notFound();
 
   const managed = PUBLICATION_PAGE.test(path) || MEMBERS_PAGE.test(path) || PUB_DATA_FILE.test(path);
-  if ((draft || managed) && !await mayServeRecords(env, tree)) return notFound();
+  const records = draft || managed ? await recordPolicy(env, tree) : null;
+  if (records && !records.serve) return notFound();
   const etag = `"${entry.hash}"`;
   const headers = {
     "Content-Type": contentType(path),
     ETag: etag,
-    "Cache-Control": managed ? "no-store" : isHtml(path) ? "public, max-age=0, must-revalidate" : "public, max-age=300",
+    "Cache-Control": managed && records.guarded ? "no-store" : isHtml(path) ? "public, max-age=0, must-revalidate" : "public, max-age=300",
     "X-Content-Type-Options": "nosniff",
   };
   if (draft) {

@@ -8,7 +8,7 @@
 // the same commit and move UPDATED.
 import { getSettings, setSetting, RepoError } from "./repo.js";
 
-export const UPDATED = "2026-12-04";
+export const UPDATED = "2026-12-20";
 export const LEGAL_DOCS = ["privacy", "terms", "refund"];
 const TITLES = { privacy: "隱私權政策", terms: "服務條款", refund: "退款與取消說明" };
 
@@ -61,6 +61,7 @@ ${operatorBlock(o)}
   <li>報名表的資料只有該研究室的老師看得到，最多保存一年。</li>
   <li>不販售資料，不拿資料做廣告。</li>
   <li>使用 AI 功能時，相關內容會送到 AI 服務商處理（見「資料會交給誰」）。</li>
+  <li>有些研究室的網站會和「研究平台」連動：只帶入本人同意公開的成員與已發表或已接受刊登的成果，取消公開後會從網站移除（見第三節）。</li>
 </ul>
 
 <h2 id="visitors">一、如果你是研究室網站的訪客</h2>
@@ -107,41 +108,63 @@ ${operatorBlock(o)}
 <h3>AI 功能</h3>
 <p>你使用 AI 助手、建立網站精靈、從我的資料帶入、活動快報、網站體檢、社群貼文、年度成果報告等功能時，平台會把完成該功能需要的內容（你輸入的指示、相關頁面的文字、研究室檔案、你上傳的履歷或舊網站文字、照片）送到 AI 服務商處理。請不要把不應外流的資料（例如未發表的研究資料、他人的個人資料、病人資料）交給 AI 功能。</p>
 
-<h2 id="processors">三、資料會交給誰</h2>
+<h2 id="platform">三、如果研究室的網站和研究平台連動</h2>
+<p>研究平台是同一位營運者提供給研究室內部使用的另一套系統，用來管理成員與研究成果。平台管理者把某個研究室網站和研究平台上的老師對應起來之後，才會有下面的資料往來；沒有對應的網站完全不受影響。</p>
+<h3>從研究平台帶進網站的資料</h3>
+<ul>
+  <li><strong>老師的公開簡介</strong>：姓名、職稱、簡介、專長、學經歷、對外聯絡的 Email、電話、辦公室與 ORCID。</li>
+  <li><strong>研究成果</strong>：已發表或已接受刊登的論文書目（題目、作者、期刊、年份、卷期頁碼、DOI、連結）。還沒被接受的稿件不會帶進來。</li>
+  <li><strong>成員名單</strong>：本人同意公開的成員的姓名、身分別（例如碩士班、博士班）、研究方向、加入與畢業年份。不含 Email、電話、學號或成績。</li>
+</ul>
+<p>這些資料每小時核對一次，目的只有一個：讓老師在研究平台改一次，公開網站就跟著更新。帶進來的內容會成為網站內容的一部分，和其他內容一樣保存在版本歷史裡。</p>
+<h3>取消公開</h3>
+<p>成員在研究平台取消公開，或某筆成果被撤下後，下一次核對（一小時內）就會從公開網站移除，先前分享出去的草稿預覽連結同時失效；在確認移除乾淨之前，網站的成員頁與論文頁會暫時無法瀏覽，舊版本也不能把這些資料再放回公開網站。為了做到這件事，平台會保存一份「已撤下項目」的對照紀錄（項目代號、姓名或題目，以及當時放在哪一頁），只用來防止這些資料再被公開；該成員重新同意公開時解除，否則在網站存在期間持續保存。網站解除與研究平台的對應時，先前自動帶入的成員與成果也會一併從網站移除。老師自己手動打進網站的名字不在自動移除的範圍，系統會提醒老師確認。</p>
+<p>要取消公開或更正這些資料，請在研究平台上修改，或告訴你的指導老師；也可以寫信給營運者。</p>
+<h3>用研究平台的登入進入編輯器</h3>
+<p>老師可以從研究平台直接進入編輯器，不用再登入一次。這時由 Cloudflare Access 確認你已經登入研究平台，並把你的 Email 交給 LabSite 核對是否有網站的權限；LabSite 不會拿到你在研究平台的密碼或其他資料。</p>
+<h3>回報給研究平台的資料</h3>
+<p>每次核對後，LabSite 會告訴研究平台結果：是哪個網站、成功或失敗、新增、更新、移除各幾筆、有幾筆等老師發布。只有狀態與數字，不含網站內容或任何人的姓名。</p>
+<h3>透過研究平台傳來的修改指示</h3>
+<p>研究平台開放「用訊息修改網站」後，老師傳的那一句話（例如「把電話改成…」）會由研究平台轉交給 LabSite，再送到 AI 服務商產生修改；結果只會存成草稿，由老師確認後才發布。LabSite 的操作紀錄只記是誰、改了哪一頁，不保存那句話的原文。訊息在通訊軟體與研究平台那一端如何處理，依研究平台的說明。</p>
+
+<h2 id="processors">四、資料會交給誰</h2>
 <p>平台不販售資料，只在提供服務所需的範圍內，交給下列服務商處理：</p>
 <div class="table"><table>
   <thead><tr><th>服務商</th><th>用途</th><th>處理的資料</th></tr></thead>
   <tbody>
     <tr><td>Cloudflare</td><td>代管編輯器、公開網站與資料庫</td><td>全部資料；資料庫位於亞太地區（日本），網頁由離你最近的節點傳送</td></tr>
-    <tr><td>GitHub</td><td>網站內容的異地備份；從 GitHub 匯入的網站</td><td>網站的檔案（不含帳號、密碼與報名表資料）</td></tr>
+    <tr><td>GitHub</td><td>網站內容的異地備份（放在不公開的儲存庫）；從 GitHub 匯入的網站</td><td>網站的檔案（不含帳號、密碼與報名表資料）</td></tr>
     <tr><td>Anthropic（Claude）</td><td>AI 功能、訪客問答</td><td>該次請求的內容；經由美國的主機送出</td></tr>
     <tr><td>OpenAI、Google（僅在管理者另外啟用 GPT 或 Gemini 時）</td><td>AI 功能</td><td>該次請求的內容</td></tr>
     <tr><td>Google Fonts</td><td>字型</td><td>公開網站：由平台主機代為取得，不含訪客資料。編輯器：你的瀏覽器直接連線</td></tr>
     <tr><td>Crossref、ORCID</td><td>查詢論文資料</td><td>DOI 或 ORCID 編號（公開資訊）</td></tr>
+    <tr><td>研究平台（同一位營運者的另一套系統，同樣放在 Cloudflare）</td><td>成員與成果同步、從研究平台登入（僅限已對應的網站）</td><td>收到：老師簡介、成果書目、同意公開的成員名單。送出：同步結果的狀態與筆數</td></tr>
   </tbody>
 </table></div>
 <p>這些服務商多數位於中華民國境外（主要是美國與日本），你的資料會因此傳輸到境外。各家如何處理資料，以它們自己的條款與隱私權政策為準。依 Anthropic 的商業條款，經 API 送出的內容預設不會用來訓練模型；OpenAI 與 Google 的做法依其各自的 API 條款。</p>
 <p>除此之外，只有在法律要求（例如法院或主管機關依法調取）時，才會提供資料。</p>
 
-<h2 id="retention">四、保存多久</h2>
+<h2 id="retention">五、保存多久</h2>
 <ul>
   <li>報名表資料：最多一年。</li>
   <li>登入狀態：90 天沒有使用即失效；登入連結用過或過期即失效。</li>
   <li>錯誤紀錄：最近 40 筆，新的蓋掉舊的。</li>
+  <li>草稿預覽連結：最長 30 天，可以隨時撤銷；用訊息修改時產生的預覽連結 30 分鐘後失效。</li>
+  <li>研究平台的「已撤下項目」對照紀錄：到該成員重新同意公開為止，否則在網站存在期間持續保存。</li>
   <li>網站內容、版本歷史、操作紀錄、造訪統計：網站存在期間持續保存；網站或帳號刪除後，會在合理時間內從資料庫移除，異地備份會在下一次整理時移除。</li>
 </ul>
 
-<h2 id="rights">五、你的權利</h2>
+<h2 id="rights">六、你的權利</h2>
 <p>依個人資料保護法，你可以就自己的個人資料：查詢或請求閱覽、請求給複本、請求補充或更正、請求停止蒐集、處理或利用，以及請求刪除。</p>
 <ul>
   <li>老師可以自己在編輯器刪除報名表資料、移除成員，並隨時下載整個網站的檔案。</li>
   <li>其他請求（例如刪除帳號或整個網站、查詢平台保存了你的哪些資料），請寫信到：${mail(o)}。我們會在收到後 30 天內處理並回覆；為了避免資料被別人冒名刪除，可能會先向你確認身分。</li>
 </ul>
 
-<h2 id="security">六、怎麼保護資料</h2>
+<h2 id="security">七、怎麼保護資料</h2>
 <p>全程以 HTTPS 傳輸；密碼、登入連結與登入狀態只保存雜湊值；AI 金鑰與備份權杖只存在伺服器端，不會傳到任何人的瀏覽器；每個網站只有它的成員與平台管理者可以編輯。沒有任何系統能保證絕對安全；如果發生影響你個人資料的事故，我們會儘快通知受影響的人。</p>
 
-<h2 id="changes">七、這份文件的更新</h2>
+<h2 id="changes">八、這份文件的更新</h2>
 <p>平台的功能改變時，這份文件會跟著更新，並修改最上方的日期。有重大改變（例如多蒐集一種資料，或多一個處理資料的服務商）時，會在編輯器裡通知使用者。</p>
 
 <section id="en" lang="en">
@@ -151,6 +174,7 @@ ${operatorBlock(o)}
   <li><strong>Browsing.</strong> No tracking or advertising cookies and no analytics tool. The platform only counts how many times each page was viewed per day; it does not record who you are. The hosting provider (Cloudflare) processes your IP address to deliver the page. Fonts are served from the platform's own host. Pages with an embedded video or map connect your browser to that service.</li>
   <li><strong>Enquiry form.</strong> Your name, email, affiliation, status (for example student or clinician), message and the page you sent it from are used by that lab to reply to you and for recruitment contact. Only the lab's teachers can read them. Entries are deleted after one year at most.</li>
   <li><strong>Question window.</strong> Your question is sent to an AI provider (Anthropic) to produce the answer, and its first 200 characters are kept so the lab can see what visitors ask. Please do not enter personal data.</li>
+  <li><strong>If you are listed as a lab member.</strong> Some sites take their member list and publications from the lab's internal research platform. Only members who agreed to be listed are included (name, programme, research direction, years). When you withdraw that consent on the research platform, you are removed from the public site within the hour.</li>
   <li><strong>Your rights.</strong> You may ask to see, correct or delete the personal data you submitted: contact the lab, or write to the address above. We reply within 30 days.</li>
 </ul>
 </section>
