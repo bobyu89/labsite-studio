@@ -31,7 +31,9 @@ test("legal pages: three documents, complete without an operator and safe with o
 
   // What the policy has to say, because the code does it.
   const privacy = legalPage("privacy", {});
-  for (const must of ["ls_session", "ls_edit", "最多一年", "身分（例如大學部學生", "哪一頁送出", "Cloudflare", "GitHub", "Anthropic", "OpenAI", "前 200 個字", "PBKDF2", "查詢或請求閱覽", 'id="visitors"', 'id="en" lang="en"', 'id="processors"', 'id="rights"'])
+  for (const must of ["ls_session", "ls_edit", "最多一年", "身分（例如大學部學生", "哪一頁送出", "Cloudflare", "GitHub", "Anthropic", "OpenAI", "前 200 個字", "PBKDF2", "查詢或請求閱覽", 'id="visitors"', 'id="en" lang="en"', 'id="processors"', 'id="rights"',
+    // 研究平台整合: what comes in, withdrawal, the platform's sign-in, what goes back.
+    'id="platform"', "本人同意公開的成員", "已發表或已接受刊登", "取消公開", "已撤下項目", "Cloudflare Access", "只有狀態與數字", "不保存那句話的原文", "If you are listed as a lab member"])
     assert.ok(privacy.includes(must), "privacy mentions " + must);
   const refund = legalPage("refund", {});
   assert.ok(refund.includes("公測期間不收費") && refund.includes("含稅") && refund.includes("14 天內"));

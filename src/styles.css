@@ -7514,6 +7514,16 @@ mark.diff-out {
   background: #fee2e2;
   color: #7f1d1d;
 }
+.schedule-chip.stale {
+  background: #fef3c7;
+  color: #713f12;
+}
+/* These two carry a sentence that wraps on a phone: a pill shape would cut into it. */
+.schedule-chip.stale,
+.schedule-chip.failed {
+  padding: 4px 12px;
+  border-radius: 12px;
+}
 .schedule-chip .text-link {
   font-size: inherit;
 }

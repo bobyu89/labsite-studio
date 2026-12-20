@@ -2,9 +2,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { fakeEnv, scriptedFetch } from "./cloud-fakes.js";
 import { createApp } from "../cloud/src/api.js";
-import { addMember, createSite, commitChanges, getSite, expectedVersion, getSettings, publish, restoreCommit, resolveRef, utf8 } from "../cloud/src/repo.js";
+import { addMember, createSite, commitChanges, getSite, expectedVersion, getSettings, publish, restoreCommit, resolveRef, setSetting, utf8 } from "../cloud/src/repo.js";
 import { setSchedule, runSchedules, cancelSchedule } from "../cloud/src/schedule.js";
-import { cloudApi, cloudSource, releaseSource } from "../src/site/cloud.js";
+import { cloudApi, cloudSource, releaseSource, scheduleStale } from "../src/site/cloud.js";
+import { serve } from "../cloud/src/sites.js";
 
 const editor = "teacher@lab.test";
 const file = (value) => ({path:"index.html",bytes:utf8(value)});
@@ -134,4 +135,48 @@ test("racing schedulers log a single publication and consume the approval exactl
   assert.equal((await getSite(env,id)).published_commit,draft.draft_commit);
   assert.equal((await env.DB.prepare("SELECT COUNT(*) n FROM events WHERE kind='publish'").first()).n,1);
   assert.equal((await getSettings(env,["schedule:"+id]))["schedule:"+id],undefined);
+});
+
+test("the editor knows at once that an edit after scheduling stops the schedule, and the job agrees",async()=>{
+  const {env,id,api,request}=await fixture();
+  const mine = async () => (await (await request("/api/me")).json()).sites.find((s)=>s.id===id);
+  const {expected} = await api.pending(id);
+  const at = Date.now()+3600000;
+  await api.schedulePublish(id,at,expected);
+  assert.equal(scheduleStale(await mine()),false,"just scheduled: the approved version is the draft");
+  await change(env,id,"預約後又改了一個字");
+  const after = await mine();
+  assert.equal(scheduleStale(after),true,"known before the time comes");
+  assert.equal(after.schedule.error,undefined);
+  // What the warning promises: at the time, nothing goes live and the reason is kept.
+  assert.deepEqual((await runSchedules(env,at+1)).map((r)=>r.status),["error"]);
+  const failed = await mine();
+  assert.equal(failed.published,after.published);
+  assert.match(failed.schedule.error,/重新確認並預約/);
+  assert.equal(scheduleStale(failed),false,"the failure has its own message");
+  // Scheduling again approves the newer draft.
+  await api.schedulePublish(id,at+7200000,(await api.pending(id)).expected);
+  assert.equal(scheduleStale(await mine()),false);
+  assert.equal(scheduleStale({draft:"a",published:"b",schedule:{at}}),true,"a schedule from before versions were pinned cannot run either");
+  assert.equal(scheduleStale({draft:"a",published:"b"}),false);
+});
+
+test("publication and member pages stay out of browser caches only where a withdrawal can reach them",async()=>{
+  const env = fakeEnv();
+  const page = (path,text) => ({path,bytes:utf8("<html><body><h1>"+text+"</h1></body></html>")});
+  const site = await createSite(env,{slug:"cache",name:"測試研究室",author:editor,message:"初始化",
+    files:[page("index.html","首頁"),page("publications.html","論文"),page("members.html","成員")]});
+  await publish(env,site.id,null,{actor:editor});
+  const cache = async (path) => {
+    const res = await serve(new Request("https://sites.example/cache/"+path),env);
+    assert.equal(res.status,200,path);
+    return res.headers.get("Cache-Control");
+  };
+  // No research-platform link: nobody can withdraw a record, so these are ordinary pages.
+  for (const path of ["publications.html","members.html",""]) assert.equal(await cache(path),"public, max-age=0, must-revalidate",path);
+  // Linked: a member may stop sharing at any time, so no copy is kept.
+  await setSetting(env,"platform:"+site.id,"teacher@lab.test",editor);
+  assert.equal(await cache("publications.html"),"no-store");
+  assert.equal(await cache("members.html"),"no-store");
+  assert.equal(await cache(""),"public, max-age=0, must-revalidate","other pages are unaffected");
 });

@@ -96,7 +96,7 @@ import { ENTRANCES } from "../site/blockCatalog.js";
 import EditorGuide, { guideDismissed } from "../components/EditorGuide";
 import { parsePage, listSections, readHead, sectionMotion, sectionElements, pathOf } from "../site/page.js";
 import { pageLabel } from "../hooks/useProject";
-import { withEditButton } from "../site/cloud.js";
+import { withEditButton, scheduleStale } from "../site/cloud.js";
 
 // 進場動畫 for one section, on sites without the template's own motion system.
 // "項目依序出現" only where the section has items to stagger (動畫元件).
@@ -721,8 +721,17 @@ export default function Project({ p, device, setDevice, setConfirm }) {
         </span>
         <Presence others={p.others} current={p.current} labelOf={p.labelOf} onOpen={(page) => page && page !== p.current && switchPage(page)} />
         {isCloud && p.cloudSite?.schedule && (
-          <span className={"schedule-chip" + (p.cloudSite.schedule.error ? " failed" : "")} role="status">
-            {p.cloudSite.schedule.error ? `預約發布沒有成功：${p.cloudSite.schedule.error}` : `已預約 ${scheduleText(p.cloudSite.schedule.at)} 發布`}
+          <span className={"schedule-chip" + (p.cloudSite.schedule.error ? " failed" : scheduleStale(p.cloudSite) ? " stale" : "")} role="status">
+            {p.cloudSite.schedule.error
+              ? `預約發布沒有成功：${p.cloudSite.schedule.error}`
+              : scheduleStale(p.cloudSite)
+                ? `預約後內容有變動，${scheduleText(p.cloudSite.schedule.at)} 不會自動發布。${contributor ? "請老師重新預約。" : "請重新預約。"}`
+                : `已預約 ${scheduleText(p.cloudSite.schedule.at)} 發布`}
+            {!contributor && scheduleStale(p.cloudSite) && (p.cloudSite.unpublished || p.anyDirty) && (
+              <button type="button" className="text-link" disabled={p.busy} onClick={onPublish}>
+                重新預約
+              </button>
+            )}
             {!contributor && (
               <button
                 type="button"

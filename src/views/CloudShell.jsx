@@ -33,7 +33,7 @@ import AdminOverview from "../components/AdminOverview";
 import { PasswordLoginForm, PasswordDialog, PasswordButton } from "../components/PasswordLogin";
 import AiSettings from "../components/AiSettings";
 import DesignGallery from "../components/DesignGallery";
-import { editRequest, withEditButton } from "../site/cloud.js";
+import { editRequest, withEditButton, scheduleStale } from "../site/cloud.js";
 import { STYLE_PACKS } from "../site/stylePacks.js";
 
 const fmt = (t) => (t ? new Intl.DateTimeFormat("zh-TW", { dateStyle: "medium", timeStyle: "short" }).format(t) : "");
@@ -266,6 +266,8 @@ function SiteCard({ p, site, admin }) {
                 ? "已送給老師，等待核准發布"
                 : site.review?.status === "returned" && site.role !== "editor"
                   ? "老師退回了，請看留言"
+                  : scheduleStale(site)
+                    ? "預約後內容有變動，不會自動發布，請重新預約"
                   : site.schedule && !site.schedule.error
                     ? "已預約 " + new Intl.DateTimeFormat("zh-TW", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }).format(site.schedule.at) + " 發布"
                     : site.unpublished
